@@ -1,0 +1,619 @@
+{
+  "schema": "clarification-questions/v1",
+  "generated_at": "2026-12-09T17:25:00Z",
+  "user_input": "1. Convert Swing application to Spring Boot website.\n2. Complete admin and student dashboards.\n3. Test examination and automatic results.\n4. Configure PostgreSQL.",
+  "title": "Swing to Spring Boot Website",
+  "assessment_snapshot": {
+    "intro": "The existing project is a Java desktop application with an established admin/student domain and local database:",
+    "bullets": [
+      "Java 17, Swing, Maven, SQLite",
+      "Existing administrator and student roles, exam/question/result models, and automated tests",
+      "The current UI uses a navy, white, and light-blue theme"
+    ]
+  },
+  "proposed_outcome": "Rewrite the application as a Spring Boot website with complete administrator and student dashboards, an end-to-end examination flow that automatically calculates and displays results, and PostgreSQL persistence. Keep the existing application intact during the rewrite and verify the core workflows with automated tests.",
+  "scope": [
+    "frontend",
+    "backend",
+    "generic"
+  ],
+  "status": "answered",
+  "questions": [
+    {
+      "id": "F1",
+      "kit": "frontend",
+      "field": "target.framework",
+      "title": "Website UI architecture",
+      "question": "Which frontend architecture should the Spring Boot website use? If choosing a client-side framework, specify its major version.",
+      "importance": "required",
+      "impact": 5,
+      "recommended": "Spring MVC + Thymeleaf (server-rendered)",
+      "default": null,
+      "prefilled": false,
+      "prefilled_value": null,
+      "answer": {
+        "value": "Spring MVC + Thymeleaf (server-rendered)",
+        "source": "user"
+      },
+      "depends_on": null,
+      "options": [
+        {
+          "value": "Spring MVC + Thymeleaf (server-rendered)",
+          "label": "Spring MVC + Thymeleaf (server-rendered)"
+        },
+        {
+          "value": "React SPA with Spring Boot REST API",
+          "label": "React SPA with Spring Boot REST API"
+        },
+        {
+          "value": "Vue 3 SPA with Spring Boot REST API",
+          "label": "Vue 3 SPA with Spring Boot REST API"
+        }
+      ],
+      "allow_other": true,
+      "type": "single_select"
+    },
+    {
+      "id": "F2",
+      "kit": "frontend",
+      "field": "target.component_library",
+      "title": "Web UI component library",
+      "question": "Which component library or styling approach should the dashboards use?",
+      "importance": "required",
+      "impact": 5,
+      "recommended": "Bootstrap 5",
+      "default": null,
+      "prefilled": false,
+      "prefilled_value": null,
+      "answer": {
+        "value": "Bootstrap 5",
+        "source": "user"
+      },
+      "depends_on": null,
+      "options": [
+        {
+          "value": "Bootstrap 5",
+          "label": "Bootstrap 5"
+        },
+        {
+          "value": "Tailwind CSS 4",
+          "label": "Tailwind CSS 4"
+        },
+        {
+          "value": "Custom CSS based on the existing theme",
+          "label": "Custom CSS based on the existing navy/white/light-blue theme"
+        },
+        {
+          "value": "Material UI",
+          "label": "Material UI (React)"
+        }
+      ],
+      "allow_other": true,
+      "type": "single_select"
+    },
+    {
+      "id": "F3",
+      "kit": "frontend",
+      "field": "visual.screenshots",
+      "title": "Current UI references",
+      "question": "Provide paths to screenshots or screen recordings of the existing Swing screens, or a reference URL. If none are available, say so and the design will be derived from the source code.",
+      "importance": "required",
+      "impact": 4,
+      "recommended": null,
+      "default": null,
+      "prefilled": false,
+      "prefilled_value": null,
+      "answer": {
+        "value": "no screenshorts available; derive design from source code",
+        "source": "user"
+      },
+      "depends_on": null,
+      "type": "text",
+      "options": []
+    },
+    {
+      "id": "F4",
+      "kit": "frontend",
+      "field": "visual.design_system",
+      "title": "Design system",
+      "question": "Should the web UI retain the existing navy, white, and light-blue theme, or follow another design system? Provide a link or token path if applicable.",
+      "importance": "required",
+      "impact": 4,
+      "recommended": null,
+      "default": "match existing pixel-by-pixel using extracted CSS custom properties",
+      "prefilled": true,
+      "prefilled_value": "Retain the existing navy, white, and light-blue theme; adapt it for responsive web screens.",
+      "answer": {
+        "value": "Retain the existing navy, white, and light-blue theme; adapt it for responsive web screens.",
+        "source": "user"
+      },
+      "depends_on": null,
+      "type": "text",
+      "options": []
+    },
+    {
+      "id": "F5",
+      "kit": "frontend",
+      "field": "compliance.accessibility",
+      "title": "Accessibility target",
+      "question": "Which accessibility standard should the website target?",
+      "importance": "recommended",
+      "impact": 3,
+      "recommended": "WCAG 2.1 AA",
+      "default": "WCAG 2.1 AA",
+      "prefilled": false,
+      "prefilled_value": null,
+      "answer": {
+        "value": "WCAG 2.1 AA",
+        "source": "user"
+      },
+      "depends_on": null,
+      "options": [
+        {
+          "value": "WCAG 2.1 AA",
+          "label": "WCAG 2.1 AA"
+        },
+        {
+          "value": "WCAG 2.2 AA",
+          "label": "WCAG 2.2 AA"
+        },
+        {
+          "value": "No specific standard",
+          "label": "No specific standard"
+        }
+      ],
+      "allow_other": true,
+      "type": "single_select"
+    },
+    {
+      "id": "F6",
+      "kit": "frontend",
+      "field": "compatibility.browsers",
+      "title": "Browser targets",
+      "question": "Which browsers should the website support?",
+      "importance": "recommended",
+      "impact": 2,
+      "recommended": "Modern evergreen browsers (Chrome, Firefox, Safari, Edge — latest 2 major versions)",
+      "default": "modern evergreen (Chrome, Firefox, Safari, Edge — latest 2 major versions)",
+      "prefilled": false,
+      "prefilled_value": null,
+      "answer": {
+        "value": "modern evergreen (Chrome, Firefox, Safari, Edge — latest 2 major versions)",
+        "source": "user"
+      },
+      "depends_on": null,
+      "options": [
+        {
+          "value": "Modern evergreen browsers (Chrome, Firefox, Safari, Edge — latest 2 major versions)",
+          "label": "Modern evergreen browsers (latest 2 major versions)"
+        },
+        {
+          "value": "Specify browsers and versions",
+          "label": "Specify browsers and versions"
+        }
+      ],
+      "allow_other": true,
+      "type": "single_select"
+    },
+    {
+      "id": "F7",
+      "kit": "frontend",
+      "field": "responsive.breakpoints",
+      "title": "Responsive layout",
+      "question": "What responsive layout strategy should be used for the admin and student dashboards?",
+      "importance": "recommended",
+      "impact": 3,
+      "recommended": "Mobile-first, adapting the current layout",
+      "default": "mobile-first using existing breakpoints detected from codebase",
+      "prefilled": false,
+      "prefilled_value": null,
+      "answer": {
+        "value": "Mobile-first, adapting the current layout",
+        "source": "user"
+      },
+      "depends_on": null,
+      "options": [
+        {
+          "value": "Mobile-first, adapting the current layout",
+          "label": "Mobile-first, adapting the current layout"
+        },
+        {
+          "value": "Desktop-first, with tablet/mobile support",
+          "label": "Desktop-first, with tablet/mobile support"
+        },
+        {
+          "value": "Desktop-only",
+          "label": "Desktop-only"
+        }
+      ],
+      "allow_other": true,
+      "type": "single_select"
+    },
+    {
+      "id": "F8",
+      "kit": "frontend",
+      "field": "i18n.locales",
+      "title": "Language support",
+      "question": "Which locales should be supported?",
+      "importance": "optional",
+      "impact": 1,
+      "recommended": "English only",
+      "default": "preserve current locales; keep existing i18n library if present",
+      "prefilled": false,
+      "prefilled_value": null,
+      "answer": {
+        "value": "English only",
+        "source": "user"
+      },
+      "depends_on": null,
+      "options": [
+        {
+          "value": "English only",
+          "label": "English only"
+        },
+        {
+          "value": "Preserve current locales",
+          "label": "Preserve current locales"
+        },
+        {
+          "value": "Specify locales",
+          "label": "Specify locales"
+        }
+      ],
+      "allow_other": true,
+      "type": "single_select"
+    },
+    {
+      "id": "F9",
+      "kit": "frontend",
+      "field": "state_mgmt.preference",
+      "title": "Frontend state management",
+      "question": "If a client-side frontend is selected, do you have a state-management preference? For server-rendered pages, the default is to keep state server-side where possible.",
+      "importance": "optional",
+      "impact": 1,
+      "recommended": "No additional client-side state library",
+      "default": "preserve existing pattern if identifiable; otherwise recommend minimal (component state + server-state library)",
+      "prefilled": false,
+      "prefilled_value": null,
+      "answer": {
+        "value": "No additional client-side state library",
+        "source": "user"
+      },
+      "depends_on": null,
+      "options": [
+        {
+          "value": "No additional client-side state library",
+          "label": "No additional client-side state library"
+        },
+        {
+          "value": "Redux Toolkit",
+          "label": "Redux Toolkit"
+        },
+        {
+          "value": "Zustand",
+          "label": "Zustand"
+        }
+      ],
+      "allow_other": true,
+      "type": "single_select"
+    },
+    {
+      "id": "F10",
+      "kit": "frontend",
+      "field": "routing.preference",
+      "title": "Routing strategy",
+      "question": "Do you have a routing preference? Spring MVC + Thymeleaf can use Spring MVC routes; a client-side app can use its framework's standard router.",
+      "importance": "optional",
+      "impact": 1,
+      "recommended": "Spring MVC routes for server-rendered pages",
+      "default": "use the de-facto router for the chosen target framework",
+      "prefilled": false,
+      "prefilled_value": null,
+      "answer": {
+        "value": "Spring MVC routes for server-rendered pages",
+        "source": "user"
+      },
+      "depends_on": null,
+      "options": [
+        {
+          "value": "Spring MVC routes for server-rendered pages",
+          "label": "Spring MVC routes for server-rendered pages"
+        },
+        {
+          "value": "Framework-default client-side router",
+          "label": "Framework-default client-side router"
+        }
+      ],
+      "allow_other": true,
+      "type": "single_select"
+    },
+    {
+      "id": "B1",
+      "kit": "backend",
+      "field": "target.framework",
+      "title": "Spring Boot version",
+      "question": "Which Spring Boot major version should the backend use?",
+      "importance": "required",
+      "impact": 5,
+      "recommended": "Spring Boot 4.x",
+      "default": null,
+      "prefilled": false,
+      "prefilled_value": null,
+      "answer": {
+        "value": "Spring Boot 3.5.x",
+        "source": "user"
+      },
+      "depends_on": null,
+      "options": [
+        {
+          "value": "Spring Boot 4.x",
+          "label": "Spring Boot 4.x (recommended current major)"
+        },
+        {
+          "value": "Spring Boot 3.5.x",
+          "label": "Spring Boot 3.5.x"
+        }
+      ],
+      "allow_other": true,
+      "type": "single_select"
+    },
+    {
+      "id": "B2",
+      "kit": "backend",
+      "field": "api.contract_preservation",
+      "title": "API compatibility",
+      "question": "The existing desktop application has no external API identified. Should the new web/API routes be freely designed, versioned for future clients, or held to another compatibility policy?",
+      "importance": "required",
+      "impact": 4,
+      "recommended": "can break",
+      "default": "must preserve",
+      "prefilled": false,
+      "prefilled_value": null,
+      "answer": {
+        "value": "can break",
+        "source": "user"
+      },
+      "depends_on": null,
+      "options": [
+        {
+          "value": "can break",
+          "label": "Can break — no existing external clients need compatibility"
+        },
+        {
+          "value": "can break with versioning",
+          "label": "Can break with versioning — version new API contracts"
+        },
+        {
+          "value": "must preserve",
+          "label": "Must preserve a specified existing contract"
+        }
+      ],
+      "allow_other": true,
+      "type": "single_select"
+    },
+    {
+      "id": "B3",
+      "kit": "backend",
+      "field": "data.migration_strategy",
+      "title": "SQLite to PostgreSQL migration",
+      "question": "How should existing data in data/online_exam.db be handled when PostgreSQL is introduced?",
+      "importance": "required",
+      "impact": 5,
+      "recommended": "new schema: migrate existing SQLite data to PostgreSQL",
+      "default": "TBD / assess in research phase",
+      "prefilled": false,
+      "prefilled_value": null,
+      "answer": {
+        "value": "Migrate existing SQLite data to PostgreSQL",
+        "source": "user"
+      },
+      "depends_on": null,
+      "options": [
+        {
+          "value": "new schema: migrate existing SQLite data to PostgreSQL",
+          "label": "Create the PostgreSQL schema and migrate existing SQLite data"
+        },
+        {
+          "value": "new schema: start with empty PostgreSQL database",
+          "label": "Create a fresh PostgreSQL database; no existing data migration"
+        },
+        {
+          "value": "dual-write",
+          "label": "Dual-write to SQLite and PostgreSQL during transition"
+        },
+        {
+          "value": "no migration",
+          "label": "Configure PostgreSQL but leave existing SQLite data untouched"
+        },
+        {
+          "value": "TBD / assess in research phase",
+          "label": "Assess migration requirements before deciding"
+        }
+      ],
+      "allow_other": true,
+      "type": "single_select"
+    },
+    {
+      "id": "B4",
+      "kit": "backend",
+      "field": "auth.framework",
+      "title": "Authentication and authorization",
+      "question": "What authentication approach should protect admin and student features? The current application uses role-based access and salted PBKDF2 password hashes.",
+      "importance": "recommended",
+      "impact": 4,
+      "recommended": "Spring Security with existing password hashes and roles",
+      "default": "preserve existing auth mechanism; detect from codebase",
+      "prefilled": true,
+      "prefilled_value": "Role-based authentication with salted PBKDF2 hashes; adapt to Spring Security unless directed otherwise.",
+      "answer": {
+        "value": "Spring Security with existing password hashes and roles",
+        "source": "user"
+      },
+      "depends_on": null,
+      "options": [
+        {
+          "value": "Spring Security with existing password hashes and roles",
+          "label": "Spring Security; preserve existing password-hash compatibility and admin/student roles"
+        },
+        {
+          "value": "External identity provider",
+          "label": "Use an external identity provider (specify which)"
+        },
+        {
+          "value": "Other",
+          "label": "Other authentication approach"
+        }
+      ],
+      "allow_other": true,
+      "type": "single_select"
+    },
+    {
+      "id": "B5",
+      "kit": "backend",
+      "field": "nfr.sla",
+      "title": "Performance and availability targets",
+      "question": "Are there latency, throughput, availability, or other service-level targets?",
+      "importance": "recommended",
+      "impact": 2,
+      "recommended": null,
+      "default": "match current production baseline; no regression",
+      "prefilled": false,
+      "prefilled_value": null,
+      "answer": {
+        "value": "No specific SLA; suitable for a college demonstration",
+        "source": "user"
+      },
+      "depends_on": null,
+      "type": "text",
+      "options": []
+    },
+    {
+      "id": "G1",
+      "kit": "generic",
+      "field": "success.definition",
+      "title": "Definition of done",
+      "question": "Confirm or refine what successful delivery means.",
+      "importance": "required",
+      "impact": 5,
+      "recommended": null,
+      "default": "feature parity with the current system; all existing user-facing behaviors preserved",
+      "prefilled": true,
+      "prefilled_value": "Deliver complete admin and student web dashboards; support the full examination flow with automatic result calculation/display; persist data in PostgreSQL; verify these core paths with automated tests while preserving existing user-facing behavior.",
+      "answer": {
+        "value": "The project is complete when a fully functional, responsive Online Examination System website is deployed online.\n\nBoth admin and student roles must work.\n\nAdmin must be able to create examinations, manage MCQ questions, manage students and view results.\n\nStudents must be able to register, log in, attend timed examinations and view automatically calculated results.\n\nPostgreSQL must store application data permanently.\n\nAuthentication, role-based access, server-side validation and examination security must work correctly.\n\nAll core workflows must be tested successfully.\n\nThe website must have a professional navy, white and light-blue UI and be accessible through a public URL.",
+        "source": "user"
+      },
+      "depends_on": null,
+      "type": "text",
+      "options": []
+    },
+    {
+      "id": "G2",
+      "kit": "generic",
+      "field": "out_of_scope",
+      "title": "Out-of-scope boundaries",
+      "question": "What should explicitly remain out of scope for this rewrite?",
+      "importance": "recommended",
+      "impact": 2,
+      "recommended": null,
+      "default": "no explicit exclusions; agent will infer from project structure",
+      "prefilled": false,
+      "prefilled_value": null,
+      "answer": {
+        "value": "Keep the project focused on the college micro project.\n\nExclude payment gateways, video proctoring, AI-based cheating detection, mobile applications, external identity providers, email/SMS integrations and complex analytics.\n\nPrioritize core examination functionality, professional UI/UX, security and reliable deployment.",
+        "source": "user"
+      },
+      "depends_on": null,
+      "type": "text",
+      "options": []
+    },
+    {
+      "id": "G3",
+      "kit": "generic",
+      "field": "existing_tests.posture",
+      "title": "Existing test policy",
+      "question": "How should existing tests be treated during the rewrite?",
+      "importance": "recommended",
+      "impact": 3,
+      "recommended": "must pass",
+      "default": "must pass",
+      "prefilled": false,
+      "prefilled_value": null,
+      "answer": {
+        "value": "partial: preserve core behavior tests; replace UI tests",
+        "source": "user"
+      },
+      "depends_on": null,
+      "options": [
+        {
+          "value": "must pass",
+          "label": "All existing tests must pass"
+        },
+        {
+          "value": "can rewrite",
+          "label": "Tests may be rewritten with equivalent coverage"
+        },
+        {
+          "value": "ignore",
+          "label": "Ignore outdated tests and write new tests"
+        },
+        {
+          "value": "partial: preserve core behavior tests; replace UI tests",
+          "label": "Preserve core behavior tests; replace UI tests"
+        }
+      ],
+      "allow_other": true,
+      "type": "single_select"
+    },
+    {
+      "id": "G4",
+      "kit": "generic",
+      "field": "target.output_location",
+      "title": "Rewrite output location",
+      "question": "Where should the rewritten website be created? A sibling folder keeps the original application intact while the rewrite is built.",
+      "importance": "required",
+      "impact": 4,
+      "recommended": "online-exam-java-new",
+      "default": "online-exam-java-new",
+      "prefilled": false,
+      "prefilled_value": null,
+      "answer": {
+        "value": "online-exam-java-new",
+        "source": "user"
+      },
+      "depends_on": null,
+      "options": [
+        {
+          "value": "online-exam-java-new",
+          "label": "New sibling folder: online-exam-java-new (recommended)"
+        },
+        {
+          "value": "in-place",
+          "label": "Replace the current application in place"
+        }
+      ],
+      "allow_other": true,
+      "type": "single_select"
+    },
+    {
+      "id": "G5",
+      "kit": "generic",
+      "field": "constraints.additional",
+      "title": "Additional constraints",
+      "question": "List any other requirements, exclusions, dependencies, compliance rules, or operational constraints.",
+      "importance": "optional",
+      "impact": 2,
+      "recommended": null,
+      "default": "None beyond the decisions listed in this specification.",
+      "prefilled": true,
+      "prefilled_value": "None beyond the decisions listed in this specification.",
+      "answer": {
+        "value": "Keep the original Java Swing project unchanged.\n\nUse Java 17 and Maven. Build the new web application in the sibling folder online-exam-java-new.\n\nPreserve existing business logic and password compatibility wherever possible.\n\nDo not lose existing SQLite data during migration.\n\nUse PostgreSQL for production, environment variables for secrets, and secure role-based access.\n\nPrioritize working features over unnecessary animations. Ensure the application can be deployed on Render.",
+        "source": "user"
+      },
+      "depends_on": null,
+      "type": "text",
+      "options": []
+    }
+  ]
+}

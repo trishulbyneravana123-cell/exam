@@ -6,4 +6,6 @@ target/
 .idea/
 *.iml
 .vscode/
+.vercel/
+node_modules/
 .DS_Store

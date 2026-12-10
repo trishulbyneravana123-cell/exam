@@ -73,7 +73,7 @@ public class ViewResultsPanel extends JPanel {
 
         studentSearchField = UiUtils.createSearchField(16, "Search student or exam...");
         studentSearchField.setPreferredSize(new Dimension(225, 38));
-        studentSearchField.setToolTipText("Search by student name, username, or exam title");
+        studentSearchField.setToolTipText("Search by student name, USN, username, or exam title");
         studentSearchField.getDocument().addDocumentListener(new DocumentListener() {
             @Override public void insertUpdate(DocumentEvent e) { applyFilters(); }
             @Override public void removeUpdate(DocumentEvent e) { applyFilters(); }
@@ -111,14 +111,14 @@ public class ViewResultsPanel extends JPanel {
         tableCard.setLayout(new BorderLayout());
         tableCard.setBorder(new EmptyBorder(16, 18, 16, 18));
 
-        String[] cols = {"ID", "Student", "Username", "Exam", "Score", "Percentage", "Status", "Time", "Submitted At"};
+        String[] cols = {"ID", "Student", "USN", "Username", "Exam", "Score", "Percentage", "Status", "Time", "Submitted At"};
         tableModel = new DefaultTableModel(cols, 0) {
             @Override public boolean isCellEditable(int row, int column) { return false; }
         };
         table = new ModernTable(tableModel);
         table.getColumnModel().getColumn(0).setPreferredWidth(45);
-        table.getColumnModel().getColumn(3).setPreferredWidth(210);
-        table.getColumnModel().getColumn(6).setCellRenderer(new ModernTable.StatusBadgeRenderer());
+        table.getColumnModel().getColumn(4).setPreferredWidth(210);
+        table.getColumnModel().getColumn(7).setCellRenderer(new ModernTable.StatusBadgeRenderer());
 
         tableCard.add(ModernTable.wrapInScrollPane(table), BorderLayout.CENTER);
         add(tableCard, BorderLayout.CENTER);
@@ -159,6 +159,7 @@ public class ViewResultsPanel extends JPanel {
             boolean matchesExam = !filterExam || selectedExam.equals(r.getExamTitle());
             boolean matchesStudentOrExam = q.isEmpty()
                     || r.getStudentName().toLowerCase().contains(q)
+                    || (r.getStudentUsn() != null && r.getStudentUsn().toLowerCase().contains(q))
                     || r.getStudentUsername().toLowerCase().contains(q)
                     || r.getExamTitle().toLowerCase().contains(q);
             if (matchesExam && matchesStudentOrExam) {
@@ -166,6 +167,7 @@ public class ViewResultsPanel extends JPanel {
                 tableModel.addRow(new Object[]{
                         r.getId(),
                         r.getStudentName(),
+                        (r.getStudentUsn() != null && !r.getStudentUsn().isBlank()) ? r.getStudentUsn() : "—",
                         r.getStudentUsername(),
                         r.getExamTitle(),
                         r.getScore() + " / " + r.getTotalMarks(),

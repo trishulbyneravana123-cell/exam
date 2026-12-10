@@ -76,7 +76,7 @@ public class ManageUsersPanel extends JPanel {
         roleFilterCombo.setPreferredSize(new Dimension(175, 36));
         roleFilterCombo.addActionListener(e -> applyFilter());
 
-        searchField = UiUtils.createSearchField(16, "Search name, username, or email...");
+        searchField = UiUtils.createSearchField(16, "Search name, USN, username, or email...");
         searchField.setPreferredSize(new Dimension(235, 38));
         searchField.getDocument().addDocumentListener(new DocumentListener() {
             @Override public void insertUpdate(DocumentEvent e) { applyFilter(); }
@@ -120,14 +120,14 @@ public class ManageUsersPanel extends JPanel {
         tableCard.setLayout(new BorderLayout());
         tableCard.setBorder(new EmptyBorder(16, 18, 16, 18));
 
-        String[] cols = {"ID", "Full Name", "Username", "Email", "Role", "Status", "Registered At"};
+        String[] cols = {"ID", "Full Name", "USN", "Username", "Email", "Role", "Status", "Registered At"};
         tableModel = new DefaultTableModel(cols, 0) {
             @Override public boolean isCellEditable(int row, int column) { return false; }
         };
         table = new ModernTable(tableModel);
         table.getColumnModel().getColumn(0).setPreferredWidth(45);
-        table.getColumnModel().getColumn(4).setCellRenderer(new ModernTable.StatusBadgeRenderer());
         table.getColumnModel().getColumn(5).setCellRenderer(new ModernTable.StatusBadgeRenderer());
+        table.getColumnModel().getColumn(6).setCellRenderer(new ModernTable.StatusBadgeRenderer());
         table.addMouseListener(new MouseAdapter() {
             @Override
             public void mouseClicked(MouseEvent e) {
@@ -166,6 +166,7 @@ public class ManageUsersPanel extends JPanel {
             };
             boolean matchesSearch = query.isEmpty()
                     || u.getFullName().toLowerCase().contains(query)
+                    || (u.getUsn() != null && u.getUsn().toLowerCase().contains(query))
                     || u.getUsername().toLowerCase().contains(query)
                     || u.getEmail().toLowerCase().contains(query);
 
@@ -174,6 +175,7 @@ public class ManageUsersPanel extends JPanel {
                 tableModel.addRow(new Object[]{
                         u.getId(),
                         u.getFullName(),
+                        (u.getUsn() != null && !u.getUsn().isBlank()) ? u.getUsn() : "—",
                         u.getUsername(),
                         u.getEmail(),
                         u.getRole().name(),
@@ -202,7 +204,7 @@ public class ManageUsersPanel extends JPanel {
     private void onAddUser() {
         JDialog dlg = new JDialog(SwingUtilities.getWindowAncestor(this), "Create User Account",
                 JDialog.ModalityType.APPLICATION_MODAL);
-        dlg.setSize(450, 470);
+        dlg.setSize(450, 535);
         dlg.setResizable(false);
         dlg.setLocationRelativeTo(this);
         dlg.setLayout(new BorderLayout());
@@ -213,6 +215,7 @@ public class ManageUsersPanel extends JPanel {
         form.setBorder(new EmptyBorder(20, 24, 16, 24));
 
         JTextField nameField = UiUtils.createTextField(20);
+        JTextField usnField = UiUtils.createTextField(20, "e.g., 1MS22CS045 (optional for Admin)");
         JTextField userField = UiUtils.createTextField(20);
         JTextField emailField = UiUtils.createTextField(20);
         JComboBox<Role> roleCombo = new JComboBox<>(Role.values());
@@ -222,6 +225,7 @@ public class ManageUsersPanel extends JPanel {
 
         Dimension max = new Dimension(Integer.MAX_VALUE, 36);
         nameField.setMaximumSize(max);
+        usnField.setMaximumSize(max);
         userField.setMaximumSize(max);
         emailField.setMaximumSize(max);
         roleCombo.setMaximumSize(max);
@@ -229,6 +233,7 @@ public class ManageUsersPanel extends JPanel {
         confirmField.setMaximumSize(max);
 
         addRow(form, "Full Name", nameField);
+        addRow(form, "USN (University Seat Number)", usnField);
         addRow(form, "Username", userField);
         addRow(form, "Email", emailField);
         JLabel rLbl = UiUtils.createFieldLabel("Role");
@@ -251,6 +256,7 @@ public class ManageUsersPanel extends JPanel {
                 authService.createUser(
                         nameField.getText(),
                         userField.getText(),
+                        usnField.getText(),
                         emailField.getText(),
                         new String(passField.getPassword()),
                         new String(confirmField.getPassword()),

@@ -271,7 +271,7 @@ class OnlineExamSystemTest {
         assertThrows(IllegalArgumentException.class, () -> authService.login("admin", ""));
         IllegalArgumentException wrongPass = assertThrows(IllegalArgumentException.class,
                 () -> authService.login("admin", "wrongpassword"));
-        assertEquals("Invalid username/email or password.", wrongPass.getMessage());
+        assertEquals("Invalid username/email/USN or password.", wrongPass.getMessage());
         assertFalse(SessionManager.getInstance().isAuthenticated());
 
         // Deactivated user blocked from logging in
@@ -479,5 +479,46 @@ class OnlineExamSystemTest {
         assertFalse(latest.isPassed());
         assertEquals(questions.size(),
                 resultService.getAnswersForStudentResult(latest.getId(), student.getId()).size());
+    }
+
+    @Test
+    void studentUsnRegistrationPersistenceLoginAndUniquenessWork() throws Exception {
+        // Invalid USN format rejected
+        assertThrows(IllegalArgumentException.class, () ->
+                authService.registerStudentWithUsn("Invalid Student", "12", "inv@student.edu", "pass1234", "pass1234"));
+        assertThrows(IllegalArgumentException.class, () ->
+                authService.registerStudentWithUsn("Invalid Space", "1MS 22CS001", "inv2@student.edu", "pass1234", "pass1234"));
+
+        // Register student with lowercase USN -> stored normalized to uppercase in DB
+        StudentUser registered = authService.registerStudentWithUsn(
+                "Riya Sharma", "1ms22cs099", "riya@student.edu", "securePass1", "securePass1");
+        assertTrue(registered.isPersisted());
+        assertEquals("1MS22CS099", registered.getUsn());
+        assertEquals(Role.STUDENT, registered.getRole());
+
+        // Duplicate USN (case-insensitive) must be rejected
+        IllegalArgumentException dupUsn = assertThrows(IllegalArgumentException.class, () ->
+                authService.registerStudentWithUsn("Other Student", "1MS22CS099", "other@student.edu", "securePass1", "securePass1"));
+        assertTrue(dupUsn.getMessage().contains("already registered"));
+
+        // Student can log in directly using USN (case-insensitive)
+        User loggedInByUsn = authService.login("1ms22cs099", "securePass1", Role.STUDENT);
+        assertEquals(registered.getId(), loggedInByUsn.getId());
+        assertEquals("1MS22CS099", loggedInByUsn.getUsn());
+
+        // Seeded student alice can also log in using her seeded USN
+        User aliceByUsn = authService.login("1MS22CS001", "student123", Role.STUDENT);
+        assertEquals("alice", aliceByUsn.getUsername());
+
+        // Profile update enforces USN uniqueness across users
+        SessionManager.getInstance().startSession(registered);
+        assertThrows(IllegalArgumentException.class, () ->
+                authService.updateOwnProfile(registered.getId(), "Riya Sharma", "riya@student.edu", "1MS22CS001"));
+
+        User updated = authService.updateOwnProfile(
+                registered.getId(), "Riya S.", "riya@student.edu", "1ms22cs100");
+        assertEquals("1MS22CS100", updated.getUsn());
+        User relogin = authService.login("1MS22CS100", "securePass1", Role.STUDENT);
+        assertEquals(registered.getId(), relogin.getId());
     }
 }

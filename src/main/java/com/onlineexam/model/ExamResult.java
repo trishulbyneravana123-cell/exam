@@ -23,6 +23,7 @@ public class ExamResult extends BaseEntity {
     private String subject;
     private String studentName;
     private String studentUsername;
+    private String studentUsn;
     private int passingMarks;
 
     public ExamResult() {
@@ -154,6 +155,14 @@ public class ExamResult extends BaseEntity {
 
     public void setStudentUsername(String studentUsername) {
         this.studentUsername = studentUsername;
+    }
+
+    public String getStudentUsn() {
+        return studentUsn;
+    }
+
+    public void setStudentUsn(String studentUsn) {
+        this.studentUsn = studentUsn;
     }
 
     public int getPassingMarks() {

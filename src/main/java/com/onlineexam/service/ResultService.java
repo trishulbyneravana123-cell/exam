@@ -109,6 +109,7 @@ public class ResultService {
         result.setPassingMarks(exam.getPassingMarks());
         result.setStudentName(student.getFullName());
         result.setStudentUsername(student.getUsername());
+        result.setStudentUsn(student.getUsn());
 
         return resultDao.saveResultWithAnswers(result, answerRecords);
     }
@@ -154,12 +155,13 @@ public class ResultService {
 
     public void exportResultsToCsv(List<ExamResult> results, Path outputPath) throws IOException {
         try (BufferedWriter writer = Files.newBufferedWriter(outputPath, StandardCharsets.UTF_8)) {
-            writer.write("Result ID,Student Name,Username,Exam Title,Subject,Score,Total Marks,Percentage,Status,Correct,Wrong,Unanswered,Time Taken,Submitted At");
+            writer.write("Result ID,Student Name,USN,Username,Exam Title,Subject,Score,Total Marks,Percentage,Status,Correct,Wrong,Unanswered,Time Taken,Submitted At");
             writer.newLine();
             for (ExamResult r : results) {
-                writer.write(String.format("%d,%s,%s,%s,%s,%d,%d,%.2f%%,%s,%d,%d,%d,%s,%s",
+                writer.write(String.format("%d,%s,%s,%s,%s,%s,%d,%d,%.2f%%,%s,%d,%d,%d,%s,%s",
                         r.getId(),
                         escapeCsv(r.getStudentName()),
+                        escapeCsv(r.getStudentUsn()),
                         escapeCsv(r.getStudentUsername()),
                         escapeCsv(r.getExamTitle()),
                         escapeCsv(r.getSubject()),

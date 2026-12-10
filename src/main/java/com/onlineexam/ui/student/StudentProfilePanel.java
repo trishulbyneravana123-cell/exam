@@ -55,30 +55,36 @@ public class StudentProfilePanel extends JPanel {
         infoSub.setAlignmentX(LEFT_ALIGNMENT);
 
         JTextField fullNameField = UiUtils.createTextField(20, "Enter your full name");
+        JTextField usnField = UiUtils.createTextField(20, "e.g., 1MS22CS045");
         JTextField emailField = UiUtils.createTextField(20, "Enter your email address");
         Dimension max = new Dimension(Integer.MAX_VALUE, 38);
         fullNameField.setMaximumSize(max);
+        usnField.setMaximumSize(max);
         emailField.setMaximumSize(max);
         fullNameField.setAlignmentX(LEFT_ALIGNMENT);
+        usnField.setAlignmentX(LEFT_ALIGNMENT);
         emailField.setAlignmentX(LEFT_ALIGNMENT);
         fullNameField.setText(student.getFullName());
+        usnField.setText(student.getUsn() != null ? student.getUsn() : "");
         emailField.setText(student.getEmail());
 
         RoundedButton saveProfileBtn = new RoundedButton(
                 "Save Profile Changes", AppIcons.of(AppIcons.Kind.CHECK_CIRCLE, 14, Color.WHITE), RoundedButton.Variant.PRIMARY);
         saveProfileBtn.setAlignmentX(LEFT_ALIGNMENT);
         saveProfileBtn.addActionListener(e -> {
-            if (!UiUtils.showConfirm(this, "Update Profile", "Save changes to your name and email address?")) {
+            if (!UiUtils.showConfirm(this, "Update Profile", "Save changes to your profile details?")) {
                 return;
             }
             try {
                 User updated = authService.updateOwnProfile(
                         student.getId(),
                         fullNameField.getText(),
-                        emailField.getText()
+                        emailField.getText(),
+                        usnField.getText()
                 );
                 this.student = updated;
                 fullNameField.setText(updated.getFullName());
+                usnField.setText(updated.getUsn() != null ? updated.getUsn() : "");
                 emailField.setText(updated.getEmail());
                 if (onProfileUpdated != null) {
                     onProfileUpdated.accept(updated);
@@ -96,6 +102,7 @@ public class StudentProfilePanel extends JPanel {
         infoCard.add(infoSub);
         infoCard.add(Box.createVerticalStrut(16));
         addTextField(infoCard, "Full Name", fullNameField);
+        addTextField(infoCard, "USN (University Seat Number)", usnField);
         addTextField(infoCard, "Email Address", emailField);
         infoCard.add(createReadOnlyRow("Username (Read-Only)", student.getUsername()));
         infoCard.add(Box.createVerticalStrut(10));

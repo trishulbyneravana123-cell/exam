@@ -7,6 +7,7 @@ import java.util.regex.Pattern;
  */
 public final class ValidationService {
     private static final Pattern USERNAME_PATTERN = Pattern.compile("^[a-zA-Z0-9._-]{3,30}$");
+    private static final Pattern USN_PATTERN = Pattern.compile("^[a-zA-Z0-9][a-zA-Z0-9_-]{2,24}$");
     private static final Pattern EMAIL_PATTERN = Pattern.compile("^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$");
 
     private ValidationService() {
@@ -33,6 +34,22 @@ public final class ValidationService {
                     "Username may contain only letters, numbers, dots, underscores, and hyphens (3-30 chars).");
         }
         return trimmed;
+    }
+
+    public static String validateUsn(String usn) {
+        String trimmed = requireNonBlank(usn, "USN", 3, 25);
+        if (!USN_PATTERN.matcher(trimmed).matches()) {
+            throw new IllegalArgumentException(
+                    "USN may contain only letters, numbers, hyphens, and underscores (3-25 chars).");
+        }
+        return trimmed.toUpperCase();
+    }
+
+    public static String validateOptionalUsn(String usn) {
+        if (usn == null || usn.isBlank()) {
+            return null;
+        }
+        return validateUsn(usn);
     }
 
     public static String validateEmail(String email) {

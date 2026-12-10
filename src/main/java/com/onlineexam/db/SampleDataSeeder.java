@@ -7,6 +7,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.sql.Types;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -28,11 +29,11 @@ public final class SampleDataSeeder {
         conn.setAutoCommit(false);
         try {
             String now = LocalDateTime.now().toString();
-            int adminId = insertUser(conn, "Dr. Eleanor Vance", "admin", "admin@examportal.edu",
+            int adminId = insertUser(conn, "Dr. Eleanor Vance", "admin", null, "admin@examportal.edu",
                     PasswordHasher.hash("admin123"), "ADMIN", now);
-            int aliceId = insertUser(conn, "Alice Johnson", "alice", "alice@student.edu",
+            int aliceId = insertUser(conn, "Alice Johnson", "alice", "1MS22CS001", "alice@student.edu",
                     PasswordHasher.hash("student123"), "STUDENT", now);
-            int bobId = insertUser(conn, "Bob Martinez", "bob", "bob@student.edu",
+            int bobId = insertUser(conn, "Bob Martinez", "bob", "1MS22CS002", "bob@student.edu",
                     PasswordHasher.hash("student123"), "STUDENT", now);
 
             // Exam 1: Core Java & OOP (Single Attempt Only)
@@ -172,17 +173,22 @@ public final class SampleDataSeeder {
         }
     }
 
-    private static int insertUser(Connection conn, String fullName, String username, String email,
+    private static int insertUser(Connection conn, String fullName, String username, String usn, String email,
                                   String passwordHash, String role, String createdAt) throws SQLException {
-        String sql = "INSERT INTO users (full_name, username, email, password_hash, role, active, created_at) "
-                + "VALUES (?, ?, ?, ?, ?, 1, ?)";
+        String sql = "INSERT INTO users (full_name, username, usn, email, password_hash, role, active, created_at) "
+                + "VALUES (?, ?, ?, ?, ?, ?, 1, ?)";
         try (PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             ps.setString(1, fullName);
             ps.setString(2, username);
-            ps.setString(3, email);
-            ps.setString(4, passwordHash);
-            ps.setString(5, role);
-            ps.setString(6, createdAt);
+            if (usn == null || usn.isBlank()) {
+                ps.setNull(3, Types.VARCHAR);
+            } else {
+                ps.setString(3, usn.trim().toUpperCase());
+            }
+            ps.setString(4, email);
+            ps.setString(5, passwordHash);
+            ps.setString(6, role);
+            ps.setString(7, createdAt);
             ps.executeUpdate();
             try (ResultSet keys = ps.getGeneratedKeys()) {
                 keys.next();

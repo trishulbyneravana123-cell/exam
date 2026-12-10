@@ -9,6 +9,7 @@ import java.time.LocalDateTime;
 public abstract class User extends BaseEntity {
     private String fullName;
     private String username;
+    private String usn;
     private String email;
     private String passwordHash;
     private Role role;
@@ -22,9 +23,15 @@ public abstract class User extends BaseEntity {
 
     protected User(int id, String fullName, String username, String email,
                    String passwordHash, Role role, boolean active, LocalDateTime createdAt) {
+        this(id, fullName, username, null, email, passwordHash, role, active, createdAt);
+    }
+
+    protected User(int id, String fullName, String username, String usn, String email,
+                   String passwordHash, Role role, boolean active, LocalDateTime createdAt) {
         super(id, createdAt);
         this.fullName = fullName;
         this.username = username;
+        this.usn = usn;
         this.email = email;
         this.passwordHash = passwordHash;
         this.role = role;
@@ -53,6 +60,14 @@ public abstract class User extends BaseEntity {
 
     public void setUsername(String username) {
         this.username = username;
+    }
+
+    public String getUsn() {
+        return usn;
+    }
+
+    public void setUsn(String usn) {
+        this.usn = usn;
     }
 
     public String getEmail() {

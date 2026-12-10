@@ -1,0 +1,1567 @@
+const state = {
+  user: null,
+  authTab: 'signin', // 'signin' | 'register'
+  authError: '',
+  authSuccess: '',
+  loginIdentifier: '',
+  loginRole: '',
+  adminTab: 'overview',
+  studentTab: 'overview',
+  adminOverview: null,
+  adminExams: [],
+  adminQuestionsExamId: null,
+  adminQuestions: [],
+  adminUsers: [],
+  adminUserRoleFilter: 'STUDENT',
+  adminUserSearch: '',
+  adminResults: [],
+  adminResultExamFilter: 'ALL',
+  adminResultSearch: '',
+  studentOverview: null,
+  availableExams: [],
+  studentResults: [],
+  examSession: null // { exam, questions, answers: {}, flagged: Set, currentIndex, remainingSeconds, totalSeconds, timerId, submitting }
+};
+
+function esc(val) {
+  return String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function fmtDate(iso) {
+  if (!iso) return '—';
+  return String(iso).replace('T', ' ').slice(0, 16);
+}
+
+function fmtTime(sec) {
+  const s = Math.max(0, Number(sec) || 0);
+  const m = String(Math.floor(s / 60)).padStart(2, '0');
+  const r = String(s % 60).padStart(2, '0');
+  return `${m}:${r}`;
+}
+
+function initials(user) {
+  const name = (user.fullName || '').trim();
+  if (!name) return (user.username || 'U').slice(0, 1).toUpperCase();
+  const parts = name.split(/\s+/);
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
+
+function showToast(msg) {
+  const root = document.getElementById('toast-root');
+  const el = document.createElement('div');
+  el.className = 'toast';
+  el.textContent = msg;
+  root.appendChild(el);
+  setTimeout(() => el.remove(), 3200);
+}
+
+function closeModal() {
+  document.getElementById('modal-root').innerHTML = '';
+}
+
+function openModal(title, bodyHtml, footerHtml, wide = false) {
+  const root = document.getElementById('modal-root');
+  root.innerHTML = `
+    <div class="modal-backdrop" id="modal-backdrop">
+      <div class="modal-card ${wide ? 'wide' : ''}">
+        <div class="modal-header">
+          <h3>${esc(title)}</h3>
+          <button class="btn btn-outline btn-sm" id="modal-close-x">Close</button>
+        </div>
+        <div class="modal-body">${bodyHtml}</div>
+        <div class="modal-footer">${footerHtml}</div>
+      </div>
+    </div>
+  `;
+  document.getElementById('modal-close-x').onclick = closeModal;
+  document.getElementById('modal-backdrop').onclick = (e) => {
+    if (e.target.id === 'modal-backdrop') closeModal();
+  };
+}
+
+async function api(url, options = {}) {
+  const opts = {
+    headers: { 'Content-Type': 'application/json' },
+    ...options
+  };
+  if (opts.body && typeof opts.body !== 'string') {
+    opts.body = JSON.stringify(opts.body);
+  }
+  const res = await fetch(url, opts);
+  const contentType = res.headers.get('content-type') || '';
+  if (contentType.includes('application/json')) {
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+    return data;
+  }
+  if (!res.ok) throw new Error(`Request failed (${res.status})`);
+  return res;
+}
+
+// ---------------- AUTH VIEW ----------------
+function renderAuth() {
+  const app = document.getElementById('app');
+  const isSignIn = state.authTab === 'signin';
+  app.innerHTML = `
+    <div class="auth-shell">
+      <aside class="auth-brand">
+        <div class="brand-header">
+          <div class="shield-badge">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M12 2l7 4v6c0 5-3.5 9-7 10-3.5-1-7-5-7-10V6l7-4z"/>
+              <path d="M9 12l2 2 4-4"/>
+            </svg>
+          </div>
+          <div class="brand-tag">ONLINE EXAMINATION SUITE</div>
+        </div>
+        <h1>Online Examination<br/>System</h1>
+        <p class="brand-sub">Sign in with your Username, Email, or USN — or register a new student account with your USN.</p>
+        <div class="feature-card">
+          <div class="feature-icon">🔒</div>
+          <div>
+            <strong>Role-Based Security</strong>
+            <span>Dedicated Administrator Console and Student Portal with PBKDF2 password hashing.</span>
+          </div>
+        </div>
+        <div class="feature-card">
+          <div class="feature-icon">⏱</div>
+          <div>
+            <strong>Precision Exam Timer</strong>
+            <span>Live countdown clock, question navigator, review flags, and instant auto-submit.</span>
+          </div>
+        </div>
+        <div class="feature-card">
+          <div class="feature-icon">📊</div>
+          <div>
+            <strong>Instant Analytics &amp; Review</strong>
+            <span>Automated grading, question-by-question explanations, and CSV reporting.</span>
+          </div>
+        </div>
+        <div class="brand-footer">Online Examination Suite • Web &amp; Desktop Edition</div>
+      </aside>
+
+      <main class="auth-main">
+        <div class="auth-card">
+          <div class="auth-kicker">ONLINE EXAMINATION SYSTEM</div>
+          <h2 class="auth-title">${isSignIn ? 'Sign In to Your Account' : 'Student Registration (USN)'}</h2>
+          <p class="auth-sub">${isSignIn
+            ? 'Enter your Username, Email, or USN below to access your portal.'
+            : 'Register using your University Seat Number (USN) to access exams.'}</p>
+
+          <div class="tab-switcher">
+            <button type="button" id="tab-signin" class="btn ${isSignIn ? 'btn-primary' : 'btn-soft'}">Sign In</button>
+            <button type="button" id="tab-register" class="btn ${!isSignIn ? 'btn-primary' : 'btn-soft'}">Register with USN</button>
+          </div>
+
+          ${state.authError ? `<div class="alert alert-error">${esc(state.authError)}</div>` : ''}
+          ${state.authSuccess ? `<div class="alert alert-success">${esc(state.authSuccess)}</div>` : ''}
+
+          ${isSignIn ? renderSignInForm() : renderRegisterForm()}
+        </div>
+      </main>
+    </div>
+  `;
+
+  document.getElementById('tab-signin').onclick = () => {
+    state.authTab = 'signin';
+    state.authError = '';
+    renderAuth();
+  };
+  document.getElementById('tab-register').onclick = () => {
+    state.authTab = 'register';
+    state.authError = '';
+    state.authSuccess = '';
+    renderAuth();
+  };
+
+  if (isSignIn) bindSignInEvents();
+  else bindRegisterEvents();
+}
+
+function renderSignInForm() {
+  return `
+    <form id="signin-form">
+      <div class="field-group">
+        <label for="login-role">Sign In As</label>
+        <select id="login-role" class="select">
+          <option value="" ${state.loginRole === '' ? 'selected' : ''}>Auto-Detect Role</option>
+          <option value="STUDENT" ${state.loginRole === 'STUDENT' ? 'selected' : ''}>Student</option>
+          <option value="ADMIN" ${state.loginRole === 'ADMIN' ? 'selected' : ''}>Administrator</option>
+        </select>
+      </div>
+      <div class="field-group">
+        <label for="login-id">Username, Email, or USN</label>
+        <input id="login-id" class="input" type="text" value="${esc(state.loginIdentifier)}" placeholder="e.g., admin, alice@student.edu, or 1MS22CS001" required />
+      </div>
+      <div class="field-group">
+        <label for="login-pass">Password</label>
+        <input id="login-pass" class="input" type="password" placeholder="Enter your password" required />
+      </div>
+      <label class="checkbox-row">
+        <input type="checkbox" id="login-show-pass" /> Show password
+      </label>
+      <button type="submit" class="btn btn-primary btn-full" style="margin-bottom:8px;">Login</button>
+      <button type="button" id="btn-go-register" class="btn btn-soft btn-full">New Student? Register with USN</button>
+    </form>
+
+    <div class="demo-box">
+      <div class="demo-box-title">Quick Demo Credentials</div>
+      <div class="demo-box-info">Admin: admin / admin123 &nbsp;•&nbsp; Student: alice (1MS22CS001) / student123</div>
+      <div class="demo-actions">
+        <button type="button" id="fill-admin" class="btn btn-outline btn-sm">Fill Admin</button>
+        <button type="button" id="fill-student" class="btn btn-outline btn-sm">Fill Student</button>
+      </div>
+    </div>
+  `;
+}
+
+function renderRegisterForm() {
+  return `
+    <form id="register-form">
+      <div class="field-group">
+        <label for="reg-name">Full Name</label>
+        <input id="reg-name" class="input" type="text" placeholder="e.g., Jane Doe" required />
+      </div>
+      <div class="field-group">
+        <label for="reg-usn">USN (University Seat Number)</label>
+        <input id="reg-usn" class="input" type="text" placeholder="e.g., 1MS22CS045" required />
+      </div>
+      <div class="field-group">
+        <label for="reg-email">Email Address</label>
+        <input id="reg-email" class="input" type="email" placeholder="e.g., jane@university.edu" required />
+      </div>
+      <div class="field-group">
+        <label for="reg-username">Username (optional)</label>
+        <input id="reg-username" class="input" type="text" placeholder="Optional — auto-generated if blank" />
+      </div>
+      <div class="grid-2">
+        <div class="field-group">
+          <label for="reg-pass">Password</label>
+          <input id="reg-pass" class="input" type="password" placeholder="Min 6 chars" required />
+        </div>
+        <div class="field-group">
+          <label for="reg-confirm">Confirm Password</label>
+          <input id="reg-confirm" class="input" type="password" placeholder="Re-enter password" required />
+        </div>
+      </div>
+      <label class="checkbox-row">
+        <input type="checkbox" id="reg-show-pass" /> Show passwords
+      </label>
+      <button type="submit" class="btn btn-primary btn-full" style="margin-bottom:8px;">Create Student Account</button>
+      <button type="button" id="btn-back-signin" class="btn btn-outline btn-full">Back to Sign In</button>
+    </form>
+  `;
+}
+
+function bindSignInEvents() {
+  const passEl = document.getElementById('login-pass');
+  document.getElementById('login-show-pass').onchange = (e) => {
+    passEl.type = e.target.checked ? 'text' : 'password';
+  };
+  document.getElementById('btn-go-register').onclick = () => {
+    state.authTab = 'register';
+    state.authError = '';
+    state.authSuccess = '';
+    renderAuth();
+  };
+  document.getElementById('fill-admin').onclick = () => {
+    document.getElementById('login-role').value = 'ADMIN';
+    document.getElementById('login-id').value = 'admin';
+    document.getElementById('login-pass').value = 'admin123';
+  };
+  document.getElementById('fill-student').onclick = () => {
+    document.getElementById('login-role').value = 'STUDENT';
+    document.getElementById('login-id').value = 'alice';
+    document.getElementById('login-pass').value = 'student123';
+  };
+  document.getElementById('signin-form').onsubmit = async (e) => {
+    e.preventDefault();
+    state.authError = '';
+    state.authSuccess = '';
+    const identifier = document.getElementById('login-id').value;
+    const password = document.getElementById('login-pass').value;
+    const expectedRole = document.getElementById('login-role').value || null;
+    state.loginIdentifier = identifier;
+    state.loginRole = expectedRole || '';
+    try {
+      const data = await api('/api/auth/login', {
+        method: 'POST',
+        body: { identifier, password, expectedRole }
+      });
+      state.user = data.user;
+      await enterDashboard();
+    } catch (err) {
+      state.authError = err.message;
+      renderAuth();
+    }
+  };
+}
+
+function bindRegisterEvents() {
+  document.getElementById('reg-show-pass').onchange = (e) => {
+    const t = e.target.checked ? 'text' : 'password';
+    document.getElementById('reg-pass').type = t;
+    document.getElementById('reg-confirm').type = t;
+  };
+  document.getElementById('btn-back-signin').onclick = () => {
+    state.authTab = 'signin';
+    state.authError = '';
+    renderAuth();
+  };
+  document.getElementById('register-form').onsubmit = async (e) => {
+    e.preventDefault();
+    state.authError = '';
+    try {
+      const payload = {
+        fullName: document.getElementById('reg-name').value,
+        usn: document.getElementById('reg-usn').value,
+        email: document.getElementById('reg-email').value,
+        username: document.getElementById('reg-username').value,
+        password: document.getElementById('reg-pass').value,
+        confirmPassword: document.getElementById('reg-confirm').value
+      };
+      const data = await api('/api/auth/register', { method: 'POST', body: payload });
+      state.authTab = 'signin';
+      state.loginRole = 'STUDENT';
+      state.loginIdentifier = data.user.usn || data.user.email;
+      state.authSuccess = `Account created for ${data.user.fullName} (USN: ${data.user.usn}). Sign in below.`;
+      renderAuth();
+    } catch (err) {
+      state.authError = err.message;
+      renderAuth();
+    }
+  };
+}
+
+async function enterDashboard() {
+  if (state.user.role === 'ADMIN') {
+    state.adminTab = 'overview';
+    await loadAdminOverview();
+    renderAdminDashboard();
+  } else {
+    state.studentTab = 'overview';
+    await loadStudentOverview();
+    renderStudentDashboard();
+  }
+}
+
+async function handleLogout() {
+  if (state.examSession && !state.examSession.submitting) {
+    if (!confirm('You have an active examination in progress. Signing out will submit your current answers first. Continue?')) {
+      return;
+    }
+    await submitActiveExam(true);
+  } else if (!confirm('Are you sure you want to sign out?')) {
+    return;
+  }
+  await api('/api/auth/logout', { method: 'POST' });
+  clearInterval(state.examSession?.timerId);
+  state.examSession = null;
+  state.user = null;
+  state.authError = '';
+  state.authSuccess = '';
+  renderAuth();
+}
+
+// ---------------- ADMIN DASHBOARD ----------------
+async function loadAdminOverview() {
+  state.adminOverview = await api('/api/admin/overview');
+}
+
+async function loadAdminExams() {
+  const data = await api('/api/admin/exams');
+  state.adminExams = data.exams;
+}
+
+async function loadAdminQuestions(examId) {
+  await loadAdminExams();
+  if (!examId && state.adminExams.length > 0) {
+    examId = state.adminQuestionsExamId || state.adminExams[0].id;
+  }
+  state.adminQuestionsExamId = examId || null;
+  if (examId) {
+    const data = await api(`/api/admin/exams/${examId}/questions`);
+    state.adminQuestions = data.questions;
+  } else {
+    state.adminQuestions = [];
+  }
+}
+
+async function loadAdminUsers() {
+  const data = await api('/api/admin/users');
+  state.adminUsers = data.users;
+}
+
+async function loadAdminResults() {
+  await loadAdminExams();
+  const data = await api('/api/admin/results');
+  state.adminResults = data.results;
+}
+
+function renderAdminDashboard() {
+  const headers = {
+    overview: ['Dashboard Overview', 'Monitor examination activity, performance, and platform metrics.'],
+    exams: ['Manage Examinations', 'Create, edit, publish, and organize online examinations.'],
+    questions: ['Question Bank', 'Author and maintain multiple-choice questions for each exam.'],
+    users: ['Student & User Management', 'Search registered students, view student details, and manage accounts.'],
+    results: ['Result Management', 'View all examination results, filter by student or exam, and export CSV.']
+  };
+  const [title, subtitle] = headers[state.adminTab];
+
+  document.getElementById('app').innerHTML = `
+    <div class="app-shell">
+      <aside class="sidebar">
+        <div class="sidebar-brand">
+          <div class="shield-badge" style="width:36px;height:36px;">🛡️</div>
+          <div>
+            <div class="sidebar-brand-title">Online Exam</div>
+            <div class="sidebar-brand-sub">Administrator Console</div>
+          </div>
+        </div>
+        <nav class="sidebar-nav">
+          <button class="nav-item ${state.adminTab === 'overview' ? 'active' : ''}" data-tab="overview">Dashboard Overview</button>
+          <button class="nav-item ${state.adminTab === 'exams' ? 'active' : ''}" data-tab="exams">Manage Exams</button>
+          <button class="nav-item ${state.adminTab === 'questions' ? 'active' : ''}" data-tab="questions">Question Bank</button>
+          <button class="nav-item ${state.adminTab === 'users' ? 'active' : ''}" data-tab="users">Student Management</button>
+          <button class="nav-item ${state.adminTab === 'results' ? 'active' : ''}" data-tab="results">Result Management</button>
+        </nav>
+        <div class="sidebar-user">
+          <div class="user-chip">
+            <div class="avatar">${esc(initials(state.user))}</div>
+            <div>
+              <div class="user-chip-name">${esc(state.user.fullName)}</div>
+              <div class="user-chip-meta">@${esc(state.user.username)} • ADMIN</div>
+            </div>
+          </div>
+          <button id="btn-logout" class="btn btn-outline btn-full btn-sm">Sign Out</button>
+        </div>
+      </aside>
+
+      <div class="main-area">
+        <header class="topbar">
+          <div>
+            <h1>${esc(title)}</h1>
+            <p>${esc(subtitle)}</p>
+          </div>
+          <div class="role-pill">Signed in: ${esc(state.user.fullName)} (Administrator)</div>
+        </header>
+        <main class="content" id="admin-content"></main>
+      </div>
+    </div>
+  `;
+
+  document.querySelectorAll('.nav-item').forEach((btn) => {
+    btn.onclick = async () => {
+      state.adminTab = btn.dataset.tab;
+      if (state.adminTab === 'overview') await loadAdminOverview();
+      if (state.adminTab === 'exams') await loadAdminExams();
+      if (state.adminTab === 'questions') await loadAdminQuestions(state.adminQuestionsExamId);
+      if (state.adminTab === 'users') await loadAdminUsers();
+      if (state.adminTab === 'results') await loadAdminResults();
+      renderAdminDashboard();
+    };
+  });
+  document.getElementById('btn-logout').onclick = handleLogout;
+
+  const content = document.getElementById('admin-content');
+  if (state.adminTab === 'overview') renderAdminOverview(content);
+  else if (state.adminTab === 'exams') renderAdminExams(content);
+  else if (state.adminTab === 'questions') renderAdminQuestions(content);
+  else if (state.adminTab === 'users') renderAdminUsers(content);
+  else if (state.adminTab === 'results') renderAdminResults(content);
+}
+
+function renderAdminOverview(container) {
+  const { stats, recentResults } = state.adminOverview;
+  container.innerHTML = `
+    <div class="kpi-grid">
+      <div class="stat-card"><span class="stat-label">Total Exams</span><span class="stat-value">${stats.totalExams}</span><span class="stat-sub">Configured assessments</span></div>
+      <div class="stat-card"><span class="stat-label">Published Exams</span><span class="stat-value">${stats.publishedExams}</span><span class="stat-sub">Available to students</span></div>
+      <div class="stat-card"><span class="stat-label">Registered Students</span><span class="stat-value">${stats.totalStudents}</span><span class="stat-sub">Active learner base</span></div>
+      <div class="stat-card"><span class="stat-label">Total Submissions</span><span class="stat-value">${stats.totalSubmissions}</span><span class="stat-sub">Completed attempts</span></div>
+    </div>
+    <div class="kpi-grid-3">
+      <div class="stat-card"><span class="stat-label">Average Score</span><span class="stat-value">${Number(stats.averagePercentage).toFixed(1)}%</span><span class="stat-sub">Across all submissions</span></div>
+      <div class="stat-card"><span class="stat-label">Overall Pass Rate</span><span class="stat-value">${Math.round(stats.passRatePercentage)}%</span><span class="stat-sub">Passing threshold met</span></div>
+      <div class="stat-card"><span class="stat-label">Question Bank</span><span class="stat-value">${stats.totalQuestions}</span><span class="stat-sub">Multiple-choice items</span></div>
+    </div>
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title">Recent Examination Submissions</h2>
+        <div class="toolbar-group">
+          <button class="btn btn-primary btn-sm" id="ov-go-exams">Manage Exams</button>
+          <button class="btn btn-soft btn-sm" id="ov-go-results">All Results</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Student</th><th>USN</th><th>Exam</th><th>Score</th><th>Percentage</th><th>Status</th><th>Submitted At</th></tr></thead>
+          <tbody>
+            ${recentResults.length === 0 ? '<tr><td colspan="7">No submissions yet.</td></tr>' : recentResults.map((r) => `
+              <tr>
+                <td>${esc(r.studentName)}</td>
+                <td>${esc(r.studentUsn || '—')}</td>
+                <td>${esc(r.examTitle)}</td>
+                <td>${r.score} / ${r.totalMarks}</td>
+                <td>${Number(r.percentage).toFixed(1)}%</td>
+                <td><span class="badge ${r.passed ? 'badge-success' : 'badge-danger'}">${r.passed ? 'PASSED' : 'FAILED'}</span></td>
+                <td>${esc(fmtDate(r.submittedAt))}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+  document.getElementById('ov-go-exams').onclick = async () => {
+    state.adminTab = 'exams';
+    await loadAdminExams();
+    renderAdminDashboard();
+  };
+  document.getElementById('ov-go-results').onclick = async () => {
+    state.adminTab = 'results';
+    await loadAdminResults();
+    renderAdminDashboard();
+  };
+}
+
+function renderAdminExams(container) {
+  container.innerHTML = `
+    <div class="toolbar">
+      <div class="toolbar-group"><strong>All Examinations (${state.adminExams.length})</strong></div>
+      <div class="toolbar-group">
+        <button class="btn btn-primary" id="btn-new-exam">+ Create Exam</button>
+        <button class="btn btn-outline" id="btn-refresh-exams">Refresh</button>
+      </div>
+    </div>
+    <div class="card">
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>ID</th><th>Title</th><th>Subject</th><th>Duration</th><th>Questions</th><th>Total / Pass</th><th>Attempts</th><th>Status</th><th>Actions</th></tr></thead>
+          <tbody>
+            ${state.adminExams.map((ex) => `
+              <tr>
+                <td>${ex.id}</td>
+                <td><strong>${esc(ex.title)}</strong></td>
+                <td>${esc(ex.subject)}</td>
+                <td>${ex.durationMinutes} min</td>
+                <td>${ex.questionCount}</td>
+                <td>${ex.totalMarks} / ${ex.passingMarks}</td>
+                <td>${ex.allowMultipleAttempts ? 'Multiple' : 'Single'}</td>
+                <td><span class="badge ${ex.published ? 'badge-success' : 'badge-warning'}">${ex.published ? 'PUBLISHED' : 'DRAFT'}</span></td>
+                <td>
+                  <div class="toolbar-group">
+                    <button class="btn btn-soft btn-sm" data-questions="${ex.id}">Questions</button>
+                    <button class="btn btn-outline btn-sm" data-edit="${ex.id}">Edit</button>
+                    <button class="btn btn-outline btn-sm" data-toggle="${ex.id}">${ex.published ? 'Unpublish' : 'Publish'}</button>
+                    <button class="btn btn-danger btn-sm" data-del="${ex.id}">Delete</button>
+                  </div>
+                </td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+
+  document.getElementById('btn-new-exam').onclick = () => openExamEditorModal(null);
+  document.getElementById('btn-refresh-exams').onclick = async () => { await loadAdminExams(); renderAdminDashboard(); };
+  container.querySelectorAll('[data-questions]').forEach((b) => {
+    b.onclick = async () => {
+      state.adminTab = 'questions';
+      await loadAdminQuestions(Number(b.dataset.questions));
+      renderAdminDashboard();
+    };
+  });
+  container.querySelectorAll('[data-edit]').forEach((b) => {
+    b.onclick = () => openExamEditorModal(state.adminExams.find((x) => x.id === Number(b.dataset.edit)));
+  });
+  container.querySelectorAll('[data-toggle]').forEach((b) => {
+    b.onclick = async () => {
+      const ex = state.adminExams.find((x) => x.id === Number(b.dataset.toggle));
+      try {
+        await api(`/api/admin/exams/${ex.id}/publish`, { method: 'PATCH', body: { published: !ex.published } });
+        showToast(ex.published ? 'Exam unpublished.' : 'Exam published!');
+        await loadAdminExams();
+        renderAdminDashboard();
+      } catch (err) {
+        alert(err.message);
+      }
+    };
+  });
+  container.querySelectorAll('[data-del]').forEach((b) => {
+    b.onclick = async () => {
+      if (!confirm('Delete this examination and all its questions/results?')) return;
+      await api(`/api/admin/exams/${b.dataset.del}`, { method: 'DELETE' });
+      showToast('Exam deleted.');
+      await loadAdminExams();
+      renderAdminDashboard();
+    };
+  });
+}
+
+function openExamEditorModal(exam) {
+  const isEdit = Boolean(exam);
+  openModal(
+    isEdit ? `Edit Exam — ${exam.title}` : 'Create New Examination',
+    `
+      <div id="exam-modal-err"></div>
+      <div class="field-group"><label>Exam Title</label><input id="ex-title" class="input" value="${esc(exam?.title || '')}" /></div>
+      <div class="field-group"><label>Subject</label><input id="ex-subject" class="input" value="${esc(exam?.subject || '')}" /></div>
+      <div class="field-group"><label>Description</label><textarea id="ex-desc" class="textarea">${esc(exam?.description || '')}</textarea></div>
+      <div class="grid-2">
+        <div class="field-group"><label>Duration (minutes)</label><input id="ex-dur" type="number" class="input" value="${exam?.durationMinutes ?? 15}" /></div>
+        <div class="field-group"><label>Passing Marks</label><input id="ex-pass" type="number" class="input" value="${exam?.passingMarks ?? 20}" /></div>
+      </div>
+      <label class="checkbox-row"><input id="ex-multi" type="checkbox" ${exam?.allowMultipleAttempts !== false ? 'checked' : ''} /> Allow multiple attempts by students</label>
+      ${isEdit ? `<label class="checkbox-row"><input id="ex-pub" type="checkbox" ${exam?.published ? 'checked' : ''} /> Published (visible to students)</label>` : ''}
+    `,
+    `<button class="btn btn-outline" id="ex-cancel">Cancel</button><button class="btn btn-primary" id="ex-save">${isEdit ? 'Save Changes' : 'Create Exam'}</button>`
+  );
+  document.getElementById('ex-cancel').onclick = closeModal;
+  document.getElementById('ex-save').onclick = async () => {
+    try {
+      const payload = {
+        title: document.getElementById('ex-title').value,
+        subject: document.getElementById('ex-subject').value,
+        description: document.getElementById('ex-desc').value,
+        durationMinutes: document.getElementById('ex-dur').value,
+        passingMarks: document.getElementById('ex-pass').value,
+        allowMultipleAttempts: document.getElementById('ex-multi').checked,
+        published: isEdit ? document.getElementById('ex-pub').checked : false
+      };
+      if (isEdit) {
+        await api(`/api/admin/exams/${exam.id}`, { method: 'PUT', body: payload });
+      } else {
+        await api('/api/admin/exams', { method: 'POST', body: payload });
+      }
+      closeModal();
+      showToast(isEdit ? 'Exam updated.' : 'Exam saved as Draft. Add questions next.');
+      await loadAdminExams();
+      renderAdminDashboard();
+    } catch (err) {
+      document.getElementById('exam-modal-err').innerHTML = `<div class="alert alert-error">${esc(err.message)}</div>`;
+    }
+  };
+}
+
+function renderAdminQuestions(container) {
+  const currentExam = state.adminExams.find((e) => e.id === state.adminQuestionsExamId);
+  container.innerHTML = `
+    <div class="toolbar">
+      <div class="toolbar-group">
+        <strong>Exam:</strong>
+        <select id="qb-exam-select" class="select" style="width:300px;">
+          ${state.adminExams.map((e) => `<option value="${e.id}" ${e.id === state.adminQuestionsExamId ? 'selected' : ''}>${esc(e.title)} (${e.questionCount} Qs)</option>`).join('')}
+        </select>
+        ${currentExam ? `<span class="badge badge-info">Total Marks: ${currentExam.totalMarks}</span>` : ''}
+      </div>
+      <div class="toolbar-group">
+        <button class="btn btn-primary" id="btn-add-q" ${!currentExam ? 'disabled' : ''}>+ Add Question</button>
+      </div>
+    </div>
+    <div class="card">
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>#</th><th>Question</th><th>Options (A / B / C / D)</th><th>Correct</th><th>Marks</th><th>Actions</th></tr></thead>
+          <tbody>
+            ${state.adminQuestions.length === 0 ? '<tr><td colspan="6">No questions in this examination yet.</td></tr>' : state.adminQuestions.map((q, idx) => `
+              <tr>
+                <td>${idx + 1}</td>
+                <td style="max-width:300px;"><strong>${esc(q.questionText)}</strong></td>
+                <td style="font-size:12px;">A: ${esc(q.optionA)}<br/>B: ${esc(q.optionB)}<br/>C: ${esc(q.optionC)}<br/>D: ${esc(q.optionD)}</td>
+                <td><span class="badge badge-success">${esc(q.correctOption)}</span></td>
+                <td>${q.marks}</td>
+                <td>
+                  <div class="toolbar-group">
+                    <button class="btn btn-outline btn-sm" data-qedit="${q.id}">Edit</button>
+                    <button class="btn btn-danger btn-sm" data-qdel="${q.id}">Delete</button>
+                  </div>
+                </td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+
+  const sel = document.getElementById('qb-exam-select');
+  if (sel) {
+    sel.onchange = async () => {
+      await loadAdminQuestions(Number(sel.value));
+      renderAdminDashboard();
+    };
+  }
+  document.getElementById('btn-add-q').onclick = () => openQuestionModal(null);
+  container.querySelectorAll('[data-qedit]').forEach((b) => {
+    b.onclick = () => openQuestionModal(state.adminQuestions.find((x) => x.id === Number(b.dataset.qedit)));
+  });
+  container.querySelectorAll('[data-qdel]').forEach((b) => {
+    b.onclick = async () => {
+      if (!confirm('Delete this question?')) return;
+      await api(`/api/admin/questions/${b.dataset.qdel}`, { method: 'DELETE' });
+      showToast('Question deleted.');
+      await loadAdminQuestions(state.adminQuestionsExamId);
+      renderAdminDashboard();
+    };
+  });
+}
+
+function openQuestionModal(q) {
+  const isEdit = Boolean(q);
+  openModal(
+    isEdit ? 'Edit Question' : 'Add New Question',
+    `
+      <div id="q-modal-err"></div>
+      <div class="field-group"><label>Question Text</label><textarea id="q-text" class="textarea">${esc(q?.questionText || '')}</textarea></div>
+      <div class="grid-2">
+        <div class="field-group"><label>Option A</label><input id="q-a" class="input" value="${esc(q?.optionA || '')}" /></div>
+        <div class="field-group"><label>Option B</label><input id="q-b" class="input" value="${esc(q?.optionB || '')}" /></div>
+        <div class="field-group"><label>Option C</label><input id="q-c" class="input" value="${esc(q?.optionC || '')}" /></div>
+        <div class="field-group"><label>Option D</label><input id="q-d" class="input" value="${esc(q?.optionD || '')}" /></div>
+      </div>
+      <div class="grid-2">
+        <div class="field-group">
+          <label>Correct Option</label>
+          <select id="q-correct" class="select">
+            ${['A', 'B', 'C', 'D'].map((opt) => `<option value="${opt}" ${q?.correctOption === opt ? 'selected' : ''}>${opt}</option>`).join('')}
+          </select>
+        </div>
+        <div class="field-group"><label>Marks</label><input id="q-marks" type="number" class="input" value="${q?.marks ?? 10}" /></div>
+      </div>
+      <div class="field-group"><label>Explanation (shown in review)</label><textarea id="q-exp" class="textarea">${esc(q?.explanation || '')}</textarea></div>
+    `,
+    `<button class="btn btn-outline" id="q-cancel">Cancel</button><button class="btn btn-primary" id="q-save">${isEdit ? 'Save Question' : 'Add Question'}</button>`,
+    true
+  );
+  document.getElementById('q-cancel').onclick = closeModal;
+  document.getElementById('q-save').onclick = async () => {
+    try {
+      const payload = {
+        questionText: document.getElementById('q-text').value,
+        optionA: document.getElementById('q-a').value,
+        optionB: document.getElementById('q-b').value,
+        optionC: document.getElementById('q-c').value,
+        optionD: document.getElementById('q-d').value,
+        correctOption: document.getElementById('q-correct').value,
+        marks: document.getElementById('q-marks').value,
+        explanation: document.getElementById('q-exp').value
+      };
+      if (isEdit) {
+        await api(`/api/admin/questions/${q.id}`, { method: 'PUT', body: payload });
+      } else {
+        await api(`/api/admin/exams/${state.adminQuestionsExamId}/questions`, { method: 'POST', body: payload });
+      }
+      closeModal();
+      showToast(isEdit ? 'Question updated.' : 'Question added.');
+      await loadAdminQuestions(state.adminQuestionsExamId);
+      renderAdminDashboard();
+    } catch (err) {
+      document.getElementById('q-modal-err').innerHTML = `<div class="alert alert-error">${esc(err.message)}</div>`;
+    }
+  };
+}
+
+function renderAdminUsers(container) {
+  const q = state.adminUserSearch.trim().toLowerCase();
+  const filtered = state.adminUsers.filter((u) => {
+    const roleOk = state.adminUserRoleFilter === 'ALL' || u.role === state.adminUserRoleFilter;
+    const searchOk = !q ||
+      u.fullName.toLowerCase().includes(q) ||
+      (u.usn && u.usn.toLowerCase().includes(q)) ||
+      u.username.toLowerCase().includes(q) ||
+      u.email.toLowerCase().includes(q);
+    return roleOk && searchOk;
+  });
+
+  container.innerHTML = `
+    <div class="toolbar">
+      <div class="toolbar-group">
+        <strong>Show:</strong>
+        <select id="usr-role-filter" class="select" style="width:185px;">
+          <option value="STUDENT" ${state.adminUserRoleFilter === 'STUDENT' ? 'selected' : ''}>Registered Students</option>
+          <option value="ALL" ${state.adminUserRoleFilter === 'ALL' ? 'selected' : ''}>All Users</option>
+          <option value="ADMIN" ${state.adminUserRoleFilter === 'ADMIN' ? 'selected' : ''}>Administrators</option>
+        </select>
+        <input id="usr-search" class="input" style="width:240px;" value="${esc(state.adminUserSearch)}" placeholder="Search name, USN, username, email..." />
+      </div>
+      <div class="toolbar-group">
+        <button class="btn btn-primary" id="btn-add-user">+ Add User</button>
+      </div>
+    </div>
+    <div class="card">
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>ID</th><th>Full Name</th><th>USN</th><th>Username</th><th>Email</th><th>Role</th><th>Status</th><th>Registered At</th><th>Actions</th></tr></thead>
+          <tbody>
+            ${filtered.map((u) => `
+              <tr>
+                <td>${u.id}</td>
+                <td><strong>${esc(u.fullName)}</strong></td>
+                <td>${esc(u.usn || '—')}</td>
+                <td>${esc(u.username)}</td>
+                <td>${esc(u.email)}</td>
+                <td><span class="badge badge-info">${esc(u.role)}</span></td>
+                <td><span class="badge ${u.active ? 'badge-success' : 'badge-danger'}">${u.active ? 'ACTIVE' : 'DISABLED'}</span></td>
+                <td>${esc(fmtDate(u.createdAt))}</td>
+                <td>
+                  <div class="toolbar-group">
+                    <button class="btn btn-accent btn-sm" data-udetails="${u.id}">Details</button>
+                    <button class="btn btn-soft btn-sm" data-utoggle="${u.id}">${u.active ? 'Disable' : 'Activate'}</button>
+                    <button class="btn btn-outline btn-sm" data-upass="${u.id}">Reset Pass</button>
+                  </div>
+                </td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+
+  document.getElementById('usr-role-filter').onchange = (e) => {
+    state.adminUserRoleFilter = e.target.value;
+    renderAdminDashboard();
+  };
+  const searchEl = document.getElementById('usr-search');
+  searchEl.oninput = (e) => {
+    state.adminUserSearch = e.target.value;
+    renderAdminUsers(container);
+    const next = document.getElementById('usr-search');
+    next.focus();
+    next.setSelectionRange(next.value.length, next.value.length);
+  };
+  document.getElementById('btn-add-user').onclick = openAddUserModal;
+  container.querySelectorAll('[data-udetails]').forEach((b) => {
+    b.onclick = () => openStudentDetailsModal(Number(b.dataset.udetails));
+  });
+  container.querySelectorAll('[data-utoggle]').forEach((b) => {
+    b.onclick = async () => {
+      const u = state.adminUsers.find((x) => x.id === Number(b.dataset.utoggle));
+      const next = !u.active;
+      if (!confirm(`${next ? 'Activate' : 'Deactivate'} account for '${u.fullName}'?`)) return;
+      try {
+        await api(`/api/admin/users/${u.id}/active`, { method: 'PATCH', body: { active: next } });
+        showToast('Account status updated.');
+        await loadAdminUsers();
+        renderAdminDashboard();
+      } catch (err) {
+        alert(err.message);
+      }
+    };
+  });
+  container.querySelectorAll('[data-upass]').forEach((b) => {
+    b.onclick = () => openResetPasswordModal(state.adminUsers.find((x) => x.id === Number(b.dataset.upass)));
+  });
+}
+
+function openAddUserModal() {
+  openModal(
+    'Create User Account',
+    `
+      <div id="add-usr-err"></div>
+      <div class="field-group"><label>Full Name</label><input id="au-name" class="input" /></div>
+      <div class="field-group"><label>USN (University Seat Number)</label><input id="au-usn" class="input" placeholder="e.g., 1MS22CS045 (optional for Admin)" /></div>
+      <div class="field-group"><label>Username</label><input id="au-username" class="input" /></div>
+      <div class="field-group"><label>Email</label><input id="au-email" class="input" type="email" /></div>
+      <div class="field-group"><label>Role</label><select id="au-role" class="select"><option value="STUDENT">Student</option><option value="ADMIN">Administrator</option></select></div>
+      <div class="grid-2">
+        <div class="field-group"><label>Password (min 6 chars)</label><input id="au-pass" class="input" type="password" /></div>
+        <div class="field-group"><label>Confirm Password</label><input id="au-confirm" class="input" type="password" /></div>
+      </div>
+    `,
+    `<button class="btn btn-outline" id="au-cancel">Cancel</button><button class="btn btn-primary" id="au-save">Create User</button>`
+  );
+  document.getElementById('au-cancel').onclick = closeModal;
+  document.getElementById('au-save').onclick = async () => {
+    try {
+      await api('/api/admin/users', {
+        method: 'POST',
+        body: {
+          fullName: document.getElementById('au-name').value,
+          usn: document.getElementById('au-usn').value,
+          username: document.getElementById('au-username').value,
+          email: document.getElementById('au-email').value,
+          role: document.getElementById('au-role').value,
+          password: document.getElementById('au-pass').value,
+          confirmPassword: document.getElementById('au-confirm').value
+        }
+      });
+      closeModal();
+      showToast('User created.');
+      await loadAdminUsers();
+      renderAdminDashboard();
+    } catch (err) {
+      document.getElementById('add-usr-err').innerHTML = `<div class="alert alert-error">${esc(err.message)}</div>`;
+    }
+  };
+}
+
+function openResetPasswordModal(u) {
+  openModal(
+    `Reset Password — ${u.username}`,
+    `
+      <div id="rp-err"></div>
+      <div class="field-group"><label>New Password (min 6 chars)</label><input id="rp-pass" class="input" type="password" /></div>
+      <div class="field-group"><label>Confirm New Password</label><input id="rp-confirm" class="input" type="password" /></div>
+    `,
+    `<button class="btn btn-outline" id="rp-cancel">Cancel</button><button class="btn btn-primary" id="rp-save">Update Password</button>`
+  );
+  document.getElementById('rp-cancel').onclick = closeModal;
+  document.getElementById('rp-save').onclick = async () => {
+    try {
+      await api(`/api/admin/users/${u.id}/password`, {
+        method: 'PUT',
+        body: {
+          newPassword: document.getElementById('rp-pass').value,
+          confirmPassword: document.getElementById('rp-confirm').value
+        }
+      });
+      closeModal();
+      showToast(`Password updated for ${u.username}.`);
+    } catch (err) {
+      document.getElementById('rp-err').innerHTML = `<div class="alert alert-error">${esc(err.message)}</div>`;
+    }
+  };
+}
+
+async function openStudentDetailsModal(userId) {
+  const { user, results } = await api(`/api/admin/users/${userId}/details`);
+  const totalAttempts = results.length;
+  const passedCount = results.filter((r) => r.passed).length;
+  const avgPct = totalAttempts ? results.reduce((s, r) => s + r.percentage, 0) / totalAttempts : 0;
+  const bestPct = totalAttempts ? Math.max(...results.map((r) => r.percentage)) : 0;
+
+  openModal(
+    `Student Details — ${user.fullName}`,
+    `
+      <div class="cta-banner" style="margin-bottom:14px;">
+        <div>
+          <h2>${esc(user.fullName)}</h2>
+          <p>USN: ${esc(user.usn || 'N/A')} &nbsp;•&nbsp; Username: ${esc(user.username)} &nbsp;•&nbsp; Email: ${esc(user.email)}</p>
+        </div>
+        <div class="toolbar-group">
+          <span class="badge badge-info">${esc(user.role)}</span>
+          <span class="badge ${user.active ? 'badge-success' : 'badge-danger'}">${user.active ? 'ACTIVE' : 'DISABLED'}</span>
+        </div>
+      </div>
+      <div class="kpi-grid" style="margin-bottom:14px;">
+        <div class="stat-card"><span class="stat-label">Total Attempts</span><span class="stat-value">${totalAttempts}</span></div>
+        <div class="stat-card"><span class="stat-label">Exams Passed</span><span class="stat-value">${passedCount}</span></div>
+        <div class="stat-card"><span class="stat-label">Average Score</span><span class="stat-value">${avgPct.toFixed(1)}%</span></div>
+        <div class="stat-card"><span class="stat-label">Best Score</span><span class="stat-value">${bestPct.toFixed(1)}%</span></div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Exam</th><th>Score</th><th>Percentage</th><th>Status</th><th>Time</th><th>Action</th></tr></thead>
+          <tbody>
+            ${results.length === 0 ? '<tr><td colspan="6">No exam attempts yet.</td></tr>' : results.map((r) => `
+              <tr>
+                <td>${esc(r.examTitle)}</td>
+                <td>${r.score} / ${r.totalMarks}</td>
+                <td>${Number(r.percentage).toFixed(1)}%</td>
+                <td><span class="badge ${r.passed ? 'badge-success' : 'badge-danger'}">${r.passed ? 'PASSED' : 'FAILED'}</span></td>
+                <td>${fmtTime(r.timeTakenSeconds)}</td>
+                <td><button class="btn btn-soft btn-sm" data-sd-breakdown="${r.id}">Breakdown</button></td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    `,
+    `<button class="btn btn-primary" id="sd-close">Close</button>`,
+    true
+  );
+  document.getElementById('sd-close').onclick = closeModal;
+  document.querySelectorAll('[data-sd-breakdown]').forEach((b) => {
+    b.onclick = () => openResultBreakdownModal(Number(b.dataset.sdBreakdown));
+  });
+}
+
+function renderAdminResults(container) {
+  const q = state.adminResultSearch.trim().toLowerCase();
+  const filtered = state.adminResults.filter((r) => {
+    const examOk = state.adminResultExamFilter === 'ALL' || r.examTitle === state.adminResultExamFilter;
+    const textOk = !q ||
+      r.studentName.toLowerCase().includes(q) ||
+      (r.studentUsn && r.studentUsn.toLowerCase().includes(q)) ||
+      r.studentUsername.toLowerCase().includes(q) ||
+      r.examTitle.toLowerCase().includes(q);
+    return examOk && textOk;
+  });
+
+  container.innerHTML = `
+    <div class="toolbar">
+      <div class="toolbar-group">
+        <strong>Exam:</strong>
+        <select id="res-exam-filter" class="select" style="width:220px;">
+          <option value="ALL">All Examinations</option>
+          ${state.adminExams.map((e) => `<option value="${esc(e.title)}" ${state.adminResultExamFilter === e.title ? 'selected' : ''}>${esc(e.title)}</option>`).join('')}
+        </select>
+        <input id="res-search" class="input" style="width:230px;" value="${esc(state.adminResultSearch)}" placeholder="Search student, USN, or exam..." />
+      </div>
+      <div class="toolbar-group">
+        <a class="btn btn-soft" href="/api/admin/results/csv">Export CSV</a>
+        <button class="btn btn-outline" id="btn-refresh-res">Refresh</button>
+      </div>
+    </div>
+    <div class="card">
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>ID</th><th>Student</th><th>USN</th><th>Username</th><th>Exam</th><th>Score</th><th>%</th><th>Status</th><th>Time</th><th>Submitted</th><th>Action</th></tr></thead>
+          <tbody>
+            ${filtered.length === 0 ? '<tr><td colspan="11">No results match your filter.</td></tr>' : filtered.map((r) => `
+              <tr>
+                <td>${r.id}</td>
+                <td>${esc(r.studentName)}</td>
+                <td>${esc(r.studentUsn || '—')}</td>
+                <td>${esc(r.studentUsername)}</td>
+                <td>${esc(r.examTitle)}</td>
+                <td>${r.score} / ${r.totalMarks}</td>
+                <td>${Number(r.percentage).toFixed(1)}%</td>
+                <td><span class="badge ${r.passed ? 'badge-success' : 'badge-danger'}">${r.passed ? 'PASSED' : 'FAILED'}</span></td>
+                <td>${fmtTime(r.timeTakenSeconds)}</td>
+                <td>${esc(fmtDate(r.submittedAt))}</td>
+                <td><button class="btn btn-primary btn-sm" data-breakdown="${r.id}">Breakdown</button></td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+
+  document.getElementById('res-exam-filter').onchange = (e) => {
+    state.adminResultExamFilter = e.target.value;
+    renderAdminDashboard();
+  };
+  const searchEl = document.getElementById('res-search');
+  searchEl.oninput = (e) => {
+    state.adminResultSearch = e.target.value;
+    renderAdminResults(container);
+    const next = document.getElementById('res-search');
+    next.focus();
+    next.setSelectionRange(next.value.length, next.value.length);
+  };
+  document.getElementById('btn-refresh-res').onclick = async () => { await loadAdminResults(); renderAdminDashboard(); };
+  container.querySelectorAll('[data-breakdown]').forEach((b) => {
+    b.onclick = () => openResultBreakdownModal(Number(b.dataset.breakdown));
+  });
+}
+
+// ---------------- STUDENT PORTAL ----------------
+async function loadStudentOverview() {
+  state.studentOverview = await api('/api/overview/student');
+}
+
+async function loadAvailableExams() {
+  const data = await api('/api/exams/available');
+  state.availableExams = data.exams;
+}
+
+async function loadStudentResults() {
+  const data = await api('/api/results/mine');
+  state.studentResults = data.results;
+}
+
+function renderStudentDashboard() {
+  if (state.examSession) {
+    renderExamSession();
+    return;
+  }
+
+  const headers = {
+    overview: ['Student Dashboard', 'View your examination progress and recent results.'],
+    exams: ['Available Examinations', 'Select a published examination to begin your timed attempt.'],
+    results: ['My Results', 'Review your scores and question-by-question answer breakdowns.'],
+    profile: ['My Profile & Security', 'View your account information and update your password.']
+  };
+  const [title, subtitle] = headers[state.studentTab];
+
+  document.getElementById('app').innerHTML = `
+    <div class="app-shell">
+      <aside class="sidebar">
+        <div class="sidebar-brand">
+          <div class="shield-badge" style="width:36px;height:36px;">🎓</div>
+          <div>
+            <div class="sidebar-brand-title">Online Exam</div>
+            <div class="sidebar-brand-sub">Student Portal</div>
+          </div>
+        </div>
+        <nav class="sidebar-nav">
+          <button class="nav-item ${state.studentTab === 'overview' ? 'active' : ''}" data-stab="overview">Dashboard</button>
+          <button class="nav-item ${state.studentTab === 'exams' ? 'active' : ''}" data-stab="exams">Available Exams</button>
+          <button class="nav-item ${state.studentTab === 'results' ? 'active' : ''}" data-stab="results">My Results</button>
+          <button class="nav-item ${state.studentTab === 'profile' ? 'active' : ''}" data-stab="profile">My Profile</button>
+        </nav>
+        <div class="sidebar-user">
+          <div class="user-chip">
+            <div class="avatar">${esc(initials(state.user))}</div>
+            <div>
+              <div class="user-chip-name">${esc(state.user.fullName)}</div>
+              <div class="user-chip-meta">${esc(state.user.usn || '@' + state.user.username)} • STUDENT</div>
+            </div>
+          </div>
+          <button id="btn-logout" class="btn btn-outline btn-full btn-sm">Sign Out</button>
+        </div>
+      </aside>
+
+      <div class="main-area">
+        <header class="topbar">
+          <div>
+            <h1>${esc(title)}</h1>
+            <p>${esc(subtitle)}</p>
+          </div>
+          <div class="role-pill">Signed in: ${esc(state.user.fullName)}${state.user.usn ? ` • USN: ${esc(state.user.usn)}` : ''}</div>
+        </header>
+        <main class="content" id="student-content"></main>
+      </div>
+    </div>
+  `;
+
+  document.querySelectorAll('[data-stab]').forEach((btn) => {
+    btn.onclick = async () => {
+      state.studentTab = btn.dataset.stab;
+      if (state.studentTab === 'overview') await loadStudentOverview();
+      if (state.studentTab === 'exams') await loadAvailableExams();
+      if (state.studentTab === 'results') await loadStudentResults();
+      renderStudentDashboard();
+    };
+  });
+  document.getElementById('btn-logout').onclick = handleLogout;
+
+  const content = document.getElementById('student-content');
+  if (state.studentTab === 'overview') renderStudentOverview(content);
+  else if (state.studentTab === 'exams') renderAvailableExams(content);
+  else if (state.studentTab === 'results') renderStudentResults(content);
+  else if (state.studentTab === 'profile') renderStudentProfile(content);
+}
+
+function renderStudentOverview(container) {
+  const { stats, recentResults } = state.studentOverview;
+  container.innerHTML = `
+    <div class="kpi-grid">
+      <div class="stat-card"><span class="stat-label">Available Exams</span><span class="stat-value">${stats.publishedExams}</span><span class="stat-sub">Ready to attempt</span></div>
+      <div class="stat-card"><span class="stat-label">Completed Exams</span><span class="stat-value">${stats.totalSubmissions}</span><span class="stat-sub">Total submissions</span></div>
+      <div class="stat-card"><span class="stat-label">Average Score</span><span class="stat-value">${Number(stats.averagePercentage).toFixed(1)}%</span><span class="stat-sub">Overall average</span></div>
+      <div class="stat-card"><span class="stat-label">Pass Rate</span><span class="stat-value">${Math.round(stats.passRatePercentage)}%</span><span class="stat-sub">Passed attempts</span></div>
+    </div>
+    <div class="cta-banner">
+      <div>
+        <h2>Welcome back, ${esc(state.user.fullName)}!</h2>
+        <p>Browse available examinations, review previous results, or manage your profile.</p>
+      </div>
+      <div class="cta-actions">
+        <button class="btn btn-accent" id="cta-exams">Available Exams</button>
+        <button class="btn btn-soft" id="cta-results">Previous Results</button>
+        <button class="btn btn-outline" id="cta-profile">My Profile</button>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-header"><h2 class="card-title">My Recent Examination Results</h2></div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Exam Title</th><th>Subject</th><th>Score</th><th>Percentage</th><th>Status</th><th>Time Taken</th><th>Submitted At</th><th>Action</th></tr></thead>
+          <tbody>
+            ${recentResults.length === 0 ? '<tr><td colspan="8">You have not attempted any examinations yet.</td></tr>' : recentResults.map((r) => `
+              <tr>
+                <td><strong>${esc(r.examTitle)}</strong></td>
+                <td>${esc(r.subject)}</td>
+                <td>${r.score} / ${r.totalMarks}</td>
+                <td>${Number(r.percentage).toFixed(1)}%</td>
+                <td><span class="badge ${r.passed ? 'badge-success' : 'badge-danger'}">${r.passed ? 'PASSED' : 'FAILED'}</span></td>
+                <td>${fmtTime(r.timeTakenSeconds)}</td>
+                <td>${esc(fmtDate(r.submittedAt))}</td>
+                <td><button class="btn btn-soft btn-sm" data-breakdown="${r.id}">Answer Breakdown</button></td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+  document.getElementById('cta-exams').onclick = async () => { state.studentTab = 'exams'; await loadAvailableExams(); renderStudentDashboard(); };
+  document.getElementById('cta-results').onclick = async () => { state.studentTab = 'results'; await loadStudentResults(); renderStudentDashboard(); };
+  document.getElementById('cta-profile').onclick = () => { state.studentTab = 'profile'; renderStudentDashboard(); };
+  container.querySelectorAll('[data-breakdown]').forEach((b) => {
+    b.onclick = () => openResultBreakdownModal(Number(b.dataset.breakdown));
+  });
+}
+
+function renderAvailableExams(container) {
+  container.innerHTML = `
+    <div class="exam-grid">
+      ${state.availableExams.length === 0 ? '<div class="card">No published examinations are available right now.</div>' : state.availableExams.map((ex) => {
+        const blocked = !ex.allowMultipleAttempts && ex.alreadyAttempted;
+        return `
+          <div class="exam-card">
+            <div style="display:flex;justify-content:space-between;align-items:start;gap:8px;">
+              <h3>${esc(ex.title)}</h3>
+              <span class="badge ${ex.allowMultipleAttempts ? 'badge-info' : 'badge-warning'}">${ex.allowMultipleAttempts ? 'Retakes Allowed' : 'Single Attempt'}</span>
+            </div>
+            <div class="exam-meta">
+              <span>Subject: <strong>${esc(ex.subject)}</strong></span>
+              <span>• ${ex.questionCount} Questions</span>
+              <span>• ${ex.durationMinutes} min</span>
+              <span>• Pass: ${ex.passingMarks}/${ex.totalMarks}</span>
+            </div>
+            <p style="margin:0;color:var(--text-secondary);font-size:12.5px;">${esc(ex.description || 'Timed online assessment.')}</p>
+            <div style="margin-top:auto;padding-top:8px;">
+              ${blocked
+                ? '<span class="badge badge-success">Already Completed (Single Attempt)</span>'
+                : `<button class="btn btn-primary btn-full" data-start-exam="${ex.id}" ${ex.questionCount <= 0 ? 'disabled' : ''}>Start Examination</button>`}
+            </div>
+          </div>
+        `;
+      }).join('')}
+    </div>
+  `;
+
+  container.querySelectorAll('[data-start-exam]').forEach((btn) => {
+    btn.onclick = () => {
+      const ex = state.availableExams.find((x) => x.id === Number(btn.dataset.startExam));
+      openExamInstructionsModal(ex);
+    };
+  });
+}
+
+function openExamInstructionsModal(ex) {
+  openModal(
+    `Exam Instructions — ${ex.title}`,
+    `
+      <p>Please review the examination rules before starting the countdown timer:</p>
+      <ul style="line-height:1.7;color:var(--text-secondary);">
+        <li><strong>Subject:</strong> ${esc(ex.subject)}</li>
+        <li><strong>Total Questions:</strong> ${ex.questionCount} multiple-choice questions</li>
+        <li><strong>Duration:</strong> ${ex.durationMinutes} minutes (auto-submits when timer reaches 00:00)</li>
+        <li><strong>Marks:</strong> ${ex.totalMarks} total marks (${ex.passingMarks} required to pass)</li>
+        <li><strong>Attempts:</strong> ${ex.allowMultipleAttempts ? 'Multiple attempts allowed' : 'Single attempt only'}</li>
+      </ul>
+    `,
+    `<button class="btn btn-outline" id="inst-cancel">Cancel</button><button class="btn btn-primary" id="inst-begin">Begin Exam Now</button>`
+  );
+  document.getElementById('inst-cancel').onclick = closeModal;
+  document.getElementById('inst-begin').onclick = async () => {
+    try {
+      const data = await api(`/api/exams/${ex.id}/start`, { method: 'POST' });
+      closeModal();
+      const totalSeconds = data.exam.durationMinutes * 60;
+      state.examSession = {
+        exam: data.exam,
+        questions: data.questions,
+        answers: {},
+        flagged: new Set(),
+        currentIndex: 0,
+        totalSeconds,
+        remainingSeconds: totalSeconds,
+        submitting: false,
+        timerId: null
+      };
+      state.examSession.timerId = setInterval(() => {
+        if (!state.examSession || state.examSession.submitting) return;
+        state.examSession.remainingSeconds -= 1;
+        const timerEl = document.getElementById('exam-timer-pill');
+        if (timerEl) {
+          timerEl.textContent = fmtTime(state.examSession.remainingSeconds);
+          if (state.examSession.remainingSeconds <= 60) timerEl.classList.add('urgent');
+        }
+        if (state.examSession.remainingSeconds <= 0) {
+          submitActiveExam(true);
+        }
+      }, 1000);
+      renderExamSession();
+    } catch (err) {
+      closeModal();
+      alert(err.message);
+    }
+  };
+}
+
+function renderExamSession() {
+  const s = state.examSession;
+  const q = s.questions[s.currentIndex];
+  const selected = s.answers[q.id] || null;
+  const isFlagged = s.flagged.has(q.id);
+  const answeredCount = Object.keys(s.answers).length;
+
+  document.getElementById('app').innerHTML = `
+    <div class="exam-session-shell">
+      <header class="exam-session-header">
+        <div>
+          <div style="font-size:12px;color:var(--blue-sky);font-weight:700;">${esc(s.exam.subject)} • ${esc(state.user.fullName)}${state.user.usn ? ` (${esc(state.user.usn)})` : ''}</div>
+          <div style="font-size:18px;font-weight:800;">${esc(s.exam.title)}</div>
+        </div>
+        <div class="toolbar-group">
+          <div id="exam-timer-pill" class="timer-pill ${s.remainingSeconds <= 60 ? 'urgent' : ''}">${fmtTime(s.remainingSeconds)}</div>
+          <button id="btn-submit-exam" class="btn btn-success">Submit Exam</button>
+        </div>
+      </header>
+
+      <div class="exam-session-body">
+        <div class="card">
+          <div class="card-header">
+            <span class="badge badge-info">Question ${s.currentIndex + 1} of ${s.questions.length} (${q.marks} Marks)</span>
+            <button id="btn-flag-q" class="btn ${isFlagged ? 'btn-soft' : 'btn-outline'} btn-sm">${isFlagged ? '★ Flagged for Review' : '☆ Flag for Review'}</button>
+          </div>
+          <h2 style="margin:0 0 18px;font-size:17px;line-height:1.5;color:var(--navy-dark);">${esc(q.questionText)}</h2>
+
+          ${['A', 'B', 'C', 'D'].map((opt) => `
+            <div class="option-item ${selected === opt ? 'selected' : ''}" data-opt="${opt}">
+              <strong>${opt}.</strong>
+              <span>${esc(q['option' + opt])}</span>
+            </div>
+          `).join('')}
+
+          <div style="display:flex;justify-content:space-between;margin-top:18px;">
+            <button id="btn-prev-q" class="btn btn-outline" ${s.currentIndex === 0 ? 'disabled' : ''}>← Previous</button>
+            <button id="btn-clear-q" class="btn btn-outline btn-sm">Clear Selection</button>
+            <button id="btn-next-q" class="btn btn-primary" ${s.currentIndex >= s.questions.length - 1 ? 'disabled' : ''}>Next →</button>
+          </div>
+        </div>
+
+        <aside class="card">
+          <h3 style="margin:0 0 6px;color:var(--navy-dark);">Question Navigator</h3>
+          <div style="font-size:12px;color:var(--text-secondary);">Answered: ${answeredCount} / ${s.questions.length}</div>
+          <div class="nav-grid">
+            ${s.questions.map((item, idx) => {
+              const cls = [
+                'q-dot',
+                s.answers[item.id] ? 'answered' : '',
+                s.flagged.has(item.id) ? 'flagged' : '',
+                idx === s.currentIndex ? 'current' : ''
+              ].filter(Boolean).join(' ');
+              return `<button class="${cls}" data-nav="${idx}">${idx + 1}</button>`;
+            }).join('')}
+          </div>
+        </aside>
+      </div>
+    </div>
+  `;
+
+  document.querySelectorAll('[data-opt]').forEach((el) => {
+    el.onclick = () => {
+      s.answers[q.id] = el.dataset.opt;
+      renderExamSession();
+    };
+  });
+  document.getElementById('btn-clear-q').onclick = () => {
+    delete s.answers[q.id];
+    renderExamSession();
+  };
+  document.getElementById('btn-flag-q').onclick = () => {
+    if (s.flagged.has(q.id)) s.flagged.delete(q.id);
+    else s.flagged.add(q.id);
+    renderExamSession();
+  };
+  document.getElementById('btn-prev-q').onclick = () => {
+    if (s.currentIndex > 0) { s.currentIndex -= 1; renderExamSession(); }
+  };
+  document.getElementById('btn-next-q').onclick = () => {
+    if (s.currentIndex < s.questions.length - 1) { s.currentIndex += 1; renderExamSession(); }
+  };
+  document.querySelectorAll('[data-nav]').forEach((b) => {
+    b.onclick = () => { s.currentIndex = Number(b.dataset.nav); renderExamSession(); };
+  });
+  document.getElementById('btn-submit-exam').onclick = () => {
+    const unanswered = s.questions.length - Object.keys(s.answers).length;
+    const msg = unanswered > 0
+      ? `You have ${unanswered} unanswered question(s). Submit examination now?`
+      : 'Submit your examination answers now?';
+    if (confirm(msg)) submitActiveExam(false);
+  };
+}
+
+async function submitActiveExam(autoSubmitted) {
+  const s = state.examSession;
+  if (!s || s.submitting) return;
+  s.submitting = true;
+  clearInterval(s.timerId);
+  const elapsed = Math.max(0, s.totalSeconds - Math.max(0, s.remainingSeconds));
+  try {
+    const data = await api(`/api/exams/${s.exam.id}/submit`, {
+      method: 'POST',
+      body: { answers: s.answers, timeTakenSeconds: elapsed }
+    });
+    state.examSession = null;
+    state.studentTab = 'results';
+    await loadStudentResults();
+    renderStudentDashboard();
+    showToast(autoSubmitted ? 'Time expired — exam auto-submitted!' : 'Exam submitted successfully!');
+    openResultBreakdownModal(data.result.id);
+  } catch (err) {
+    s.submitting = false;
+    alert(err.message);
+  }
+}
+
+function renderStudentResults(container) {
+  container.innerHTML = `
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title">My Examination Results</h2>
+        <button class="btn btn-outline btn-sm" id="btn-ref-myres">Refresh</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>ID</th><th>Exam Title</th><th>Subject</th><th>Score</th><th>Percentage</th><th>Correct/Wrong</th><th>Status</th><th>Time</th><th>Submitted At</th><th>Action</th></tr></thead>
+          <tbody>
+            ${state.studentResults.length === 0 ? '<tr><td colspan="10">No examination results yet.</td></tr>' : state.studentResults.map((r) => `
+              <tr>
+                <td>${r.id}</td>
+                <td><strong>${esc(r.examTitle)}</strong></td>
+                <td>${esc(r.subject)}</td>
+                <td>${r.score} / ${r.totalMarks}</td>
+                <td>${Number(r.percentage).toFixed(1)}%</td>
+                <td>${r.correctCount} ✓ / ${r.wrongCount} ✗ / ${r.unansweredCount} —</td>
+                <td><span class="badge ${r.passed ? 'badge-success' : 'badge-danger'}">${r.passed ? 'PASSED' : 'FAILED'}</span></td>
+                <td>${fmtTime(r.timeTakenSeconds)}</td>
+                <td>${esc(fmtDate(r.submittedAt))}</td>
+                <td><button class="btn btn-primary btn-sm" data-breakdown="${r.id}">Answer Breakdown</button></td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+  document.getElementById('btn-ref-myres').onclick = async () => { await loadStudentResults(); renderStudentDashboard(); };
+  container.querySelectorAll('[data-breakdown]').forEach((b) => {
+    b.onclick = () => openResultBreakdownModal(Number(b.dataset.breakdown));
+  });
+}
+
+function renderStudentProfile(container) {
+  const u = state.user;
+  container.innerHTML = `
+    <div class="grid-2" style="gap:20px;align-items:start;">
+      <div class="card">
+        <h2 class="card-title" style="margin-bottom:4px;">Student Profile Details</h2>
+        <p style="margin:0 0 16px;font-size:12px;color:var(--text-secondary);">Update your permitted personal details below. Role and username are fixed.</p>
+        <div id="prof-msg"></div>
+        <form id="profile-form">
+          <div class="field-group"><label>Full Name</label><input id="prof-name" class="input" value="${esc(u.fullName)}" required /></div>
+          <div class="field-group"><label>USN (University Seat Number)</label><input id="prof-usn" class="input" value="${esc(u.usn || '')}" placeholder="e.g., 1MS22CS045" /></div>
+          <div class="field-group"><label>Email Address</label><input id="prof-email" class="input" type="email" value="${esc(u.email)}" required /></div>
+          <div class="read-only-label">Username (Read-Only)</div>
+          <div class="read-only-val">${esc(u.username)}</div>
+          <div class="read-only-label">Account Role (Read-Only)</div>
+          <div class="read-only-val">Student</div>
+          <div class="read-only-label">Member Since</div>
+          <div class="read-only-val">${esc(fmtDate(u.createdAt))}</div>
+          <button type="submit" class="btn btn-primary">Save Profile Changes</button>
+        </form>
+      </div>
+
+      <div class="card">
+        <h2 class="card-title" style="margin-bottom:16px;">Change Password</h2>
+        <div id="pass-msg"></div>
+        <form id="password-form">
+          <div class="field-group"><label>Current Password</label><input id="cp-current" class="input" type="password" required /></div>
+          <div class="field-group"><label>New Password (min 6 chars)</label><input id="cp-new" class="input" type="password" required /></div>
+          <div class="field-group"><label>Confirm New Password</label><input id="cp-confirm" class="input" type="password" required /></div>
+          <button type="submit" class="btn btn-soft">Update Password</button>
+        </form>
+      </div>
+    </div>
+  `;
+
+  document.getElementById('profile-form').onsubmit = async (e) => {
+    e.preventDefault();
+    if (!confirm('Save changes to your profile details?')) return;
+    try {
+      const data = await api('/api/profile', {
+        method: 'PUT',
+        body: {
+          fullName: document.getElementById('prof-name').value,
+          usn: document.getElementById('prof-usn').value,
+          email: document.getElementById('prof-email').value
+        }
+      });
+      state.user = data.user;
+      renderStudentDashboard();
+      showToast('Profile updated.');
+    } catch (err) {
+      document.getElementById('prof-msg').innerHTML = `<div class="alert alert-error">${esc(err.message)}</div>`;
+    }
+  };
+
+  document.getElementById('password-form').onsubmit = async (e) => {
+    e.preventDefault();
+    try {
+      await api('/api/profile/password', {
+        method: 'PUT',
+        body: {
+          currentPassword: document.getElementById('cp-current').value,
+          newPassword: document.getElementById('cp-new').value,
+          confirmNewPassword: document.getElementById('cp-confirm').value
+        }
+      });
+      document.getElementById('password-form').reset();
+      document.getElementById('pass-msg').innerHTML = '<div class="alert alert-success">Password changed securely.</div>';
+    } catch (err) {
+      document.getElementById('pass-msg').innerHTML = `<div class="alert alert-error">${esc(err.message)}</div>`;
+    }
+  };
+}
+
+async function openResultBreakdownModal(resultId) {
+  const { result, answers } = await api(`/api/results/${resultId}/answers`);
+  openModal(
+    `Result Breakdown — ${result.examTitle}`,
+    `
+      <div class="cta-banner" style="margin-bottom:14px;">
+        <div>
+          <h2>${esc(result.examTitle)}</h2>
+          <p>${esc(result.studentName)}${result.studentUsn ? ` • USN: ${esc(result.studentUsn)}` : ''} • Score: ${result.score}/${result.totalMarks} (${Number(result.percentage).toFixed(1)}%)</p>
+        </div>
+        <span class="badge ${result.passed ? 'badge-success' : 'badge-danger'}">${result.passed ? 'PASSED' : 'FAILED'}</span>
+      </div>
+      ${answers.map((a, idx) => {
+        const q = a.question;
+        const badgeCls = a.correct ? 'badge-success' : (a.selectedOption ? 'badge-danger' : 'badge-warning');
+        const badgeTxt = a.correct ? 'CORRECT' : (a.selectedOption ? 'WRONG' : 'UNANSWERED');
+        return `
+          <div class="breakdown-item">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+              <strong>Q${idx + 1}. ${esc(q.questionText)}</strong>
+              <span class="badge ${badgeCls}">${badgeTxt} (${q.marks}m)</span>
+            </div>
+            <div style="font-size:12.5px;color:var(--text-secondary);">
+              Your Answer: <strong>${esc(a.selectedOption ? `${a.selectedOption}. ${q['option' + a.selectedOption]}` : 'Not Answered')}</strong><br/>
+              Correct Answer: <strong style="color:var(--success-text);">${esc(q.correctOption)}. ${esc(q['option' + q.correctOption])}</strong>
+              ${q.explanation ? `<div style="margin-top:6px;color:var(--navy-primary);"><em>Explanation: ${esc(q.explanation)}</em></div>` : ''}
+            </div>
+          </div>
+        `;
+      }).join('')}
+    `,
+    `<button class="btn btn-primary" id="bd-close">Close</button>`,
+    true
+  );
+  document.getElementById('bd-close').onclick = closeModal;
+}
+
+// ---------------- BOOTSTRAP ----------------
+async function bootstrap() {
+  try {
+    const data = await api('/api/auth/me');
+    state.user = data.user;
+    if (state.user) {
+      await enterDashboard();
+    } else {
+      renderAuth();
+    }
+  } catch (err) {
+    renderAuth();
+  }
+}
+
+bootstrap();

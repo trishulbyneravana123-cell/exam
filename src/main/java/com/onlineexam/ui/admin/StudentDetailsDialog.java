@@ -67,8 +67,9 @@ public class StudentDetailsDialog extends JDialog {
         nameLbl.setFont(AppTheme.FONT_H1);
         nameLbl.setForeground(Color.WHITE);
 
-        JLabel infoLbl = new JLabel(String.format("Username: %s   •   Email: %s   •   Joined: %s",
-                user.getUsername(), user.getEmail(), UiUtils.formatDateTime(user.getCreatedAt())));
+        String usnText = (user.getUsn() != null && !user.getUsn().isBlank()) ? user.getUsn() : "N/A";
+        JLabel infoLbl = new JLabel(String.format("USN: %s   •   Username: %s   •   Email: %s   •   Joined: %s",
+                usnText, user.getUsername(), user.getEmail(), UiUtils.formatDateTime(user.getCreatedAt())));
         infoLbl.setFont(AppTheme.FONT_BODY);
         infoLbl.setForeground(AppTheme.TEXT_ON_NAVY_MUTED);
 

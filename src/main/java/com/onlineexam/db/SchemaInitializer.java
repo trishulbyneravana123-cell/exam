@@ -19,6 +19,7 @@ public final class SchemaInitializer {
                         id INTEGER PRIMARY KEY AUTOINCREMENT,
                         full_name TEXT NOT NULL,
                         username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                        usn TEXT COLLATE NOCASE,
                         email TEXT NOT NULL UNIQUE COLLATE NOCASE,
                         password_hash TEXT NOT NULL,
                         role TEXT NOT NULL CHECK (role IN ('ADMIN', 'STUDENT')),
@@ -99,6 +100,8 @@ public final class SchemaInitializer {
 
             ensureColumnExists(conn, "exams", "allow_multiple_attempts",
                     "INTEGER NOT NULL DEFAULT 1");
+            ensureColumnExists(conn, "users", "usn", "TEXT COLLATE NOCASE");
+            stmt.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_usn ON users(usn COLLATE NOCASE) WHERE usn IS NOT NULL;");
         }
     }
 

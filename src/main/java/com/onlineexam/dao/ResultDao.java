@@ -27,7 +27,7 @@ public class ResultDao {
                    r.correct_count, r.wrong_count, r.unanswered_count, r.passed,
                    r.time_taken_seconds, r.submitted_at,
                    e.title AS exam_title, e.subject AS exam_subject, e.passing_marks AS passing_marks,
-                   u.full_name AS student_name, u.username AS student_username
+                   u.full_name AS student_name, u.username AS student_username, u.usn AS student_usn
             FROM results r
             JOIN exams e ON e.id = r.exam_id
             JOIN users u ON u.id = r.student_id
@@ -281,6 +281,7 @@ public class ResultDao {
         result.setPassingMarks(rs.getInt("passing_marks"));
         result.setStudentName(rs.getString("student_name"));
         result.setStudentUsername(rs.getString("student_username"));
+        result.setStudentUsn(rs.getString("student_usn"));
         return result;
     }
 }

@@ -45,6 +45,8 @@ src/main/java/com/onlineexam/
 ```bash
 mvn test
 mvn exec:java
+node script.js
+
 ```
 Or build and run the shaded executable JAR:
 ```bash

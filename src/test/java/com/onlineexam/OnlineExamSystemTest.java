@@ -78,7 +78,7 @@ class OnlineExamSystemTest {
 
     @Test
     void seededUsersAuthenticateWithExpectedRoles() throws Exception {
-        User admin = authService.login("trishulbyneravana123@gmail.com", "admin123");
+        User admin = authService.login("trishulbyneravana123@gmail.com", "J@va4all0fyou");
         assertEquals(Role.ADMIN, admin.getRole());
         assertTrue(admin.canManageExams());
 
@@ -105,7 +105,7 @@ class OnlineExamSystemTest {
 
     @Test
     void examAndQuestionLifecycleRecalculatesMarksAndGradesAttempt() throws Exception {
-        User admin = authService.login("trishulbyneravana123@gmail.com", "admin123");
+        User admin = authService.login("trishulbyneravana123@gmail.com", "J@va4all0fyou");
         User student = authService.login("alice", "student123");
 
         Exam createdExam = examService.createExam(
@@ -152,7 +152,7 @@ class OnlineExamSystemTest {
     void swingFramesAndDialogsConstructCleanly() throws Exception {
         Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "Skipping Swing UI construction in headless mode");
 
-        User admin = authService.login("trishulbyneravana123@gmail.com", "admin123");
+        User admin = authService.login("trishulbyneravana123@gmail.com", "J@va4all0fyou");
         User student = authService.login("alice", "student123");
         List<Exam> exams = examService.getPublishedExams();
         assertFalse(exams.isEmpty());
@@ -242,7 +242,7 @@ class OnlineExamSystemTest {
         assertFalse(session.isAuthenticated());
 
         // Admin login starts Admin session
-        User admin = authService.login("trishulbyneravana123@gmail.com", "admin123", Role.ADMIN);
+        User admin = authService.login("trishulbyneravana123@gmail.com", "J@va4all0fyou", Role.ADMIN);
         assertTrue(session.isAuthenticated());
         assertTrue(session.hasRole(Role.ADMIN));
         assertNotNull(session.getSessionId());
@@ -275,7 +275,7 @@ class OnlineExamSystemTest {
         assertFalse(SessionManager.getInstance().isAuthenticated());
 
         // Deactivated user blocked from logging in
-        User admin = authService.login("trishulbyneravana123@gmail.com", "admin123", Role.ADMIN);
+        User admin = authService.login("trishulbyneravana123@gmail.com", "J@va4all0fyou", Role.ADMIN);
         User bob = authService.login("bob", "student123", Role.STUDENT);
         authService.setUserActive(bob.getId(), false, admin.getId());
         assertThrows(IllegalStateException.class, () -> authService.login("bob", "student123"));
@@ -297,7 +297,7 @@ class OnlineExamSystemTest {
 
     @Test
     void adminModuleCrudAndStudentDetailsWorkEndToEnd() throws Exception {
-        User admin = authService.login("trishulbyneravana123@gmail.com", "admin123", Role.ADMIN);
+        User admin = authService.login("trishulbyneravana123@gmail.com", "J@va4all0fyou", Role.ADMIN);
         User alice = authService.login("alice", "student123", Role.STUDENT);
         SessionManager.getInstance().startSession(admin);
 
@@ -528,7 +528,7 @@ class OnlineExamSystemTest {
                 "meghan.dc19@gmail.com",
                 "trishulbyneravana123@gmail.com",
                 "adithyapy23@gmail.com")) {
-            User admin = authService.login(email, "admin123");
+            User admin = authService.login(email, "J@va4all0fyou");
             assertEquals(Role.ADMIN, admin.getRole());
             assertTrue(admin.canManageExams());
             authService.logout();

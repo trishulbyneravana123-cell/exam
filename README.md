@@ -31,9 +31,9 @@ src/main/java/com/onlineexam/
 ## Default Demo Credentials (Auto-Seeded on First Launch)
 | Role | Username | Email | Password |
 |---|---|---|---|
-| **Administrator** | `meghan_admin` | `meghan.dc19@gmail.com` | `admin123` |
-| **Administrator** | `trishul_admin` | `trishulbyneravana123@gmail.com` | `admin123` |
-| **Administrator** | `adithya_admin` | `adithyapy23@gmail.com` | `admin123` |
+| **Administrator** | `meghan_admin` | `meghan.dc19@gmail.com` | *(preset admin password)* |
+| **Administrator** | `trishul_admin` | `trishulbyneravana123@gmail.com` | *(preset admin password)* |
+| **Administrator** | `adithya_admin` | `adithyapy23@gmail.com` | *(preset admin password)* |
 | **Student 1** | `alice` (`1MS22CS001`) | `alice@student.edu` | `student123` |
 | **Student 2** | `bob` (`1MS22CS002`) | `bob@student.edu` | `student123` |
 

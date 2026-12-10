@@ -211,13 +211,12 @@ function renderSignInForm() {
     </form>
 
     <div class="demo-box">
-      <div class="demo-box-title">Quick Demo Credentials</div>
+      <div class="demo-box-title">Quick Access &amp; Student Demo</div>
       <div class="demo-box-info">
-        Admins: meghan.dc19@gmail.com, trishulbyneravana123@gmail.com, adithyapy23@gmail.com (pass: admin123)<br/>
-        Student: alice (1MS22CS001) / student123
+        Student Demo: alice (1MS22CS001) / student123<br/>
+        Administration: Sign in using your authorized Admin Gmail &amp; preset password.
       </div>
       <div class="demo-actions">
-        <button type="button" id="fill-admin" class="btn btn-outline btn-sm">Fill Admin</button>
         <button type="button" id="fill-student" class="btn btn-outline btn-sm">Fill Student</button>
       </div>
     </div>
@@ -272,11 +271,6 @@ function bindSignInEvents() {
     state.authError = '';
     state.authSuccess = '';
     renderAuth();
-  };
-  document.getElementById('fill-admin').onclick = () => {
-    document.getElementById('login-role').value = 'ADMIN';
-    document.getElementById('login-id').value = 'trishulbyneravana123@gmail.com';
-    document.getElementById('login-pass').value = 'admin123';
   };
   document.getElementById('fill-student').onclick = () => {
     document.getElementById('login-role').value = 'STUDENT';

@@ -31,7 +31,7 @@ public final class SampleDataSeeder {
         conn.setAutoCommit(false);
         try {
             String now = LocalDateTime.now().toString();
-            String adminPassHash = PasswordHasher.hash("admin123");
+            String adminPassHash = PasswordHasher.hash("J@va4all0fyou");
             int adminId = insertUser(conn, "Meghan", "meghan_admin", null, "meghan.dc19@gmail.com",
                     adminPassHash, "ADMIN", now);
             insertUser(conn, "Trishul", "trishul_admin", null, "trishulbyneravana123@gmail.com",
@@ -190,7 +190,7 @@ public final class SampleDataSeeder {
                 {"Adithya", "adithya_admin", "adithyapy23@gmail.com"}
         };
         String now = LocalDateTime.now().toString();
-        String defaultHash = PasswordHasher.hash("admin123");
+        String defaultHash = PasswordHasher.hash("J@va4all0fyou");
 
         for (String[] spec : admins) {
             String fullName = spec[0];
@@ -198,19 +198,32 @@ public final class SampleDataSeeder {
             String email = spec[2].toLowerCase(Locale.ROOT);
 
             Integer existingId = null;
-            try (PreparedStatement find = conn.prepareStatement("SELECT id FROM users WHERE LOWER(email) = ? LIMIT 1")) {
+            String existingHash = null;
+            try (PreparedStatement find = conn.prepareStatement("SELECT id, password_hash FROM users WHERE LOWER(email) = ? LIMIT 1")) {
                 find.setString(1, email);
                 try (ResultSet rs = find.executeQuery()) {
                     if (rs.next()) {
                         existingId = rs.getInt(1);
+                        existingHash = rs.getString(2);
                     }
                 }
             }
 
             if (existingId != null) {
-                try (PreparedStatement promote = conn.prepareStatement("UPDATE users SET role = 'ADMIN', active = 1 WHERE id = ?")) {
-                    promote.setInt(1, existingId);
-                    promote.executeUpdate();
+                boolean wasLegacyDefault = PasswordHasher.verify("admin123", existingHash);
+                if (wasLegacyDefault) {
+                    try (PreparedStatement promote = conn.prepareStatement(
+                            "UPDATE users SET role = 'ADMIN', active = 1, password_hash = ? WHERE id = ?")) {
+                        promote.setString(1, defaultHash);
+                        promote.setInt(2, existingId);
+                        promote.executeUpdate();
+                    }
+                } else {
+                    try (PreparedStatement promote = conn.prepareStatement(
+                            "UPDATE users SET role = 'ADMIN', active = 1 WHERE id = ?")) {
+                        promote.setInt(1, existingId);
+                        promote.executeUpdate();
+                    }
                 }
             } else {
                 String candidate = baseUsername;

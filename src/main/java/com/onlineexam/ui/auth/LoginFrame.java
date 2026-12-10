@@ -168,27 +168,17 @@ public class LoginFrame extends JFrame {
         demoBox.setAlignmentX(LEFT_ALIGNMENT);
         demoBox.setMaximumSize(new Dimension(Integer.MAX_VALUE, 94));
 
-        JLabel demoTitle = new JLabel("Quick Demo Credentials");
+        JLabel demoTitle = new JLabel("Quick Access & Student Demo");
         demoTitle.setFont(AppTheme.FONT_SMALL_BOLD);
         demoTitle.setForeground(AppTheme.NAVY_PRIMARY);
 
-        JLabel demoInfo = new JLabel("Admin Gmail: trishulbyneravana123@gmail.com / admin123  •  Student: alice / student123");
+        JLabel demoInfo = new JLabel("Student: alice (1MS22CS001) / student123   •   Admin: Authorized Gmail only");
         demoInfo.setFont(AppTheme.FONT_SMALL);
         demoInfo.setForeground(AppTheme.TEXT_SECONDARY);
         demoInfo.setToolTipText("Authorized Admin Emails: meghan.dc19@gmail.com, trishulbyneravana123@gmail.com, adithyapy23@gmail.com");
 
         JPanel demoActions = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
         demoActions.setOpaque(false);
-        RoundedButton fillAdminBtn = new RoundedButton("Fill Admin", RoundedButton.Variant.OUTLINE);
-        fillAdminBtn.setFont(AppTheme.FONT_SMALL_BOLD);
-        fillAdminBtn.setBorder(new EmptyBorder(4, 10, 4, 10));
-        fillAdminBtn.addActionListener(e -> {
-            roleCombo.setSelectedItem(ROLE_ADMIN);
-            identifierField.setText("trishulbyneravana123@gmail.com");
-            passwordField.setText("admin123");
-            alertBanner.clear();
-        });
-
         RoundedButton fillStudentBtn = new RoundedButton("Fill Student", RoundedButton.Variant.OUTLINE);
         fillStudentBtn.setFont(AppTheme.FONT_SMALL_BOLD);
         fillStudentBtn.setBorder(new EmptyBorder(4, 10, 4, 10));
@@ -198,7 +188,6 @@ public class LoginFrame extends JFrame {
             passwordField.setText("student123");
             alertBanner.clear();
         });
-        demoActions.add(fillAdminBtn);
         demoActions.add(fillStudentBtn);
 
         demoBox.add(demoTitle);

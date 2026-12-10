@@ -1,5 +1,6 @@
 package com.onlineexam.db;
 
+import com.onlineexam.service.AuthService;
 import com.onlineexam.service.PasswordHasher;
 
 import java.sql.Connection;
@@ -11,6 +12,7 @@ import java.sql.Types;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Seeds sample users, exams, questions, and historical results on first database creation.
@@ -29,8 +31,13 @@ public final class SampleDataSeeder {
         conn.setAutoCommit(false);
         try {
             String now = LocalDateTime.now().toString();
-            int adminId = insertUser(conn, "Dr. Eleanor Vance", "admin", null, "admin@examportal.edu",
-                    PasswordHasher.hash("admin123"), "ADMIN", now);
+            String adminPassHash = PasswordHasher.hash("admin123");
+            int adminId = insertUser(conn, "Meghan", "meghan_admin", null, "meghan.dc19@gmail.com",
+                    adminPassHash, "ADMIN", now);
+            insertUser(conn, "Trishul", "trishul_admin", null, "trishulbyneravana123@gmail.com",
+                    adminPassHash, "ADMIN", now);
+            insertUser(conn, "Adithya", "adithya_admin", null, "adithyapy23@gmail.com",
+                    adminPassHash, "ADMIN", now);
             int aliceId = insertUser(conn, "Alice Johnson", "alice", "1MS22CS001", "alice@student.edu",
                     PasswordHasher.hash("student123"), "STUDENT", now);
             int bobId = insertUser(conn, "Bob Martinez", "bob", "1MS22CS002", "bob@student.edu",
@@ -163,6 +170,66 @@ public final class SampleDataSeeder {
             throw ex;
         } finally {
             conn.setAutoCommit(previousAutoCommit);
+        }
+    }
+
+    public static void syncAuthorizedAdmins(Connection conn) throws SQLException {
+        // Demote any non-allowlisted admin accounts, and disable the legacy demo admin@examportal.edu account
+        try (PreparedStatement ps = conn.prepareStatement(
+                "UPDATE users SET role = 'STUDENT', active = CASE WHEN LOWER(email) = 'admin@examportal.edu' THEN 0 ELSE active END "
+                        + "WHERE role = 'ADMIN' AND LOWER(email) NOT IN (?, ?, ?)")) {
+            ps.setString(1, AuthService.AUTHORIZED_ADMIN_EMAILS.get(0));
+            ps.setString(2, AuthService.AUTHORIZED_ADMIN_EMAILS.get(1));
+            ps.setString(3, AuthService.AUTHORIZED_ADMIN_EMAILS.get(2));
+            ps.executeUpdate();
+        }
+
+        String[][] admins = {
+                {"Meghan", "meghan_admin", "meghan.dc19@gmail.com"},
+                {"Trishul", "trishul_admin", "trishulbyneravana123@gmail.com"},
+                {"Adithya", "adithya_admin", "adithyapy23@gmail.com"}
+        };
+        String now = LocalDateTime.now().toString();
+        String defaultHash = PasswordHasher.hash("admin123");
+
+        for (String[] spec : admins) {
+            String fullName = spec[0];
+            String baseUsername = spec[1];
+            String email = spec[2].toLowerCase(Locale.ROOT);
+
+            Integer existingId = null;
+            try (PreparedStatement find = conn.prepareStatement("SELECT id FROM users WHERE LOWER(email) = ? LIMIT 1")) {
+                find.setString(1, email);
+                try (ResultSet rs = find.executeQuery()) {
+                    if (rs.next()) {
+                        existingId = rs.getInt(1);
+                    }
+                }
+            }
+
+            if (existingId != null) {
+                try (PreparedStatement promote = conn.prepareStatement("UPDATE users SET role = 'ADMIN', active = 1 WHERE id = ?")) {
+                    promote.setInt(1, existingId);
+                    promote.executeUpdate();
+                }
+            } else {
+                String candidate = baseUsername;
+                int suffix = 1;
+                while (usernameExists(conn, candidate)) {
+                    suffix++;
+                    candidate = baseUsername + suffix;
+                }
+                insertUser(conn, fullName, candidate, null, email, defaultHash, "ADMIN", now);
+            }
+        }
+    }
+
+    private static boolean usernameExists(Connection conn, String username) throws SQLException {
+        try (PreparedStatement ps = conn.prepareStatement("SELECT 1 FROM users WHERE username = ? LIMIT 1")) {
+            ps.setString(1, username);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
         }
     }
 

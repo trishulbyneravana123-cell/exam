@@ -8,12 +8,22 @@ import com.onlineexam.model.User;
 
 import java.sql.SQLException;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 
 /**
  * Handles authentication, registration, and user account management.
  */
 public class AuthService {
+    public static final List<String> AUTHORIZED_ADMIN_EMAILS = List.of(
+            "meghan.dc19@gmail.com",
+            "trishulbyneravana123@gmail.com",
+            "adithyapy23@gmail.com"
+    );
+
+    public static boolean isAuthorizedAdminEmail(String email) {
+        return email != null && AUTHORIZED_ADMIN_EMAILS.contains(email.trim().toLowerCase(Locale.ROOT));
+    }
     private final UserDao userDao;
 
     public AuthService() {
@@ -46,6 +56,11 @@ public class AuthService {
 
         if (!user.isActive()) {
             throw new IllegalStateException("Your account is deactivated. Please contact an administrator.");
+        }
+
+        if (user.getRole() == Role.ADMIN && !isAuthorizedAdminEmail(user.getEmail())) {
+            throw new IllegalArgumentException(
+                    "Access denied: Only authorized administration emails can access the Administrator Console.");
         }
 
         if (expectedRole != null && user.getRole() != expectedRole) {
@@ -122,6 +137,15 @@ public class AuthService {
         String cleanEmail = ValidationService.validateEmail(email);
         ValidationService.validatePassword(password, confirmPassword);
 
+        if (role == Role.ADMIN && !isAuthorizedAdminEmail(cleanEmail)) {
+            throw new IllegalArgumentException(
+                    "Only authorized administration emails may be assigned the Administrator role.");
+        }
+        if (role == Role.STUDENT && isAuthorizedAdminEmail(cleanEmail)) {
+            throw new IllegalArgumentException(
+                    "Email '" + cleanEmail + "' is reserved for Administration. Please sign in as Administrator.");
+        }
+
         if (userDao.existsByUsername(cleanUsername)) {
             throw new IllegalArgumentException("Username '" + cleanUsername + "' is already taken.");
         }
@@ -169,6 +193,15 @@ public class AuthService {
         String cleanName = ValidationService.requireNonBlank(fullName, "Full Name", 2, 80);
         String cleanEmail = ValidationService.validateEmail(email);
         String cleanUsn = ValidationService.validateOptionalUsn(usn);
+
+        User currentRecord = userDao.findById(userId)
+                .orElseThrow(() -> new IllegalArgumentException("User account not found."));
+        if (currentRecord.getRole() == Role.ADMIN && !isAuthorizedAdminEmail(cleanEmail)) {
+            throw new IllegalArgumentException("Administration accounts must keep an authorized administration email.");
+        }
+        if (currentRecord.getRole() == Role.STUDENT && isAuthorizedAdminEmail(cleanEmail)) {
+            throw new IllegalArgumentException("Email '" + cleanEmail + "' is reserved for Administration.");
+        }
 
         if (userDao.existsByEmailForOtherUser(cleanEmail, userId)) {
             throw new IllegalArgumentException("Email '" + cleanEmail + "' is already registered to another account.");

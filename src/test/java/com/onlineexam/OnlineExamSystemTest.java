@@ -78,7 +78,7 @@ class OnlineExamSystemTest {
 
     @Test
     void seededUsersAuthenticateWithExpectedRoles() throws Exception {
-        User admin = authService.login("admin", "admin123");
+        User admin = authService.login("trishulbyneravana123@gmail.com", "admin123");
         assertEquals(Role.ADMIN, admin.getRole());
         assertTrue(admin.canManageExams());
 
@@ -105,7 +105,7 @@ class OnlineExamSystemTest {
 
     @Test
     void examAndQuestionLifecycleRecalculatesMarksAndGradesAttempt() throws Exception {
-        User admin = authService.login("admin", "admin123");
+        User admin = authService.login("trishulbyneravana123@gmail.com", "admin123");
         User student = authService.login("alice", "student123");
 
         Exam createdExam = examService.createExam(
@@ -152,7 +152,7 @@ class OnlineExamSystemTest {
     void swingFramesAndDialogsConstructCleanly() throws Exception {
         Assumptions.assumeFalse(GraphicsEnvironment.isHeadless(), "Skipping Swing UI construction in headless mode");
 
-        User admin = authService.login("admin", "admin123");
+        User admin = authService.login("trishulbyneravana123@gmail.com", "admin123");
         User student = authService.login("alice", "student123");
         List<Exam> exams = examService.getPublishedExams();
         assertFalse(exams.isEmpty());
@@ -242,7 +242,7 @@ class OnlineExamSystemTest {
         assertFalse(session.isAuthenticated());
 
         // Admin login starts Admin session
-        User admin = authService.login("admin", "admin123", Role.ADMIN);
+        User admin = authService.login("trishulbyneravana123@gmail.com", "admin123", Role.ADMIN);
         assertTrue(session.isAuthenticated());
         assertTrue(session.hasRole(Role.ADMIN));
         assertNotNull(session.getSessionId());
@@ -268,14 +268,14 @@ class OnlineExamSystemTest {
     void invalidLoginErrorsAndDuplicateEmailPreventionAreEnforced() throws Exception {
         // Invalid credentials & blank inputs
         assertThrows(IllegalArgumentException.class, () -> authService.login("", "admin123"));
-        assertThrows(IllegalArgumentException.class, () -> authService.login("admin", ""));
+        assertThrows(IllegalArgumentException.class, () -> authService.login("trishulbyneravana123@gmail.com", ""));
         IllegalArgumentException wrongPass = assertThrows(IllegalArgumentException.class,
-                () -> authService.login("admin", "wrongpassword"));
+                () -> authService.login("trishulbyneravana123@gmail.com", "wrongpassword"));
         assertEquals("Invalid username/email/USN or password.", wrongPass.getMessage());
         assertFalse(SessionManager.getInstance().isAuthenticated());
 
         // Deactivated user blocked from logging in
-        User admin = authService.login("admin", "admin123", Role.ADMIN);
+        User admin = authService.login("trishulbyneravana123@gmail.com", "admin123", Role.ADMIN);
         User bob = authService.login("bob", "student123", Role.STUDENT);
         authService.setUserActive(bob.getId(), false, admin.getId());
         assertThrows(IllegalStateException.class, () -> authService.login("bob", "student123"));
@@ -297,7 +297,7 @@ class OnlineExamSystemTest {
 
     @Test
     void adminModuleCrudAndStudentDetailsWorkEndToEnd() throws Exception {
-        User admin = authService.login("admin", "admin123", Role.ADMIN);
+        User admin = authService.login("trishulbyneravana123@gmail.com", "admin123", Role.ADMIN);
         User alice = authService.login("alice", "student123", Role.STUDENT);
         SessionManager.getInstance().startSession(admin);
 
@@ -520,5 +520,32 @@ class OnlineExamSystemTest {
         assertEquals("1MS22CS100", updated.getUsn());
         User relogin = authService.login("1MS22CS100", "securePass1", Role.STUDENT);
         assertEquals(registered.getId(), relogin.getId());
+    }
+
+    @Test
+    void onlyAuthorizedAdministrationGmailsArePermitted() throws Exception {
+        for (String email : List.of(
+                "meghan.dc19@gmail.com",
+                "trishulbyneravana123@gmail.com",
+                "adithyapy23@gmail.com")) {
+            User admin = authService.login(email, "admin123");
+            assertEquals(Role.ADMIN, admin.getRole());
+            assertTrue(admin.canManageExams());
+            authService.logout();
+        }
+
+        // Unauthorized email cannot be created as ADMIN
+        assertThrows(IllegalArgumentException.class, () ->
+                authService.createUser("Rogue Admin", "rogue_admin", "rogue@gmail.com",
+                        "pass1234", "pass1234", Role.ADMIN));
+
+        // Reserved admin Gmail cannot be registered as STUDENT
+        assertThrows(IllegalArgumentException.class, () ->
+                authService.registerStudentWithUsn("Test", "1MS22CS999", "meghan.dc19@gmail.com",
+                        "pass1234", "pass1234"));
+
+        // Legacy admin account is no longer permitted
+        assertThrows(IllegalArgumentException.class, () ->
+                authService.login("admin@examportal.edu", "admin123", Role.ADMIN));
     }
 }

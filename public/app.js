@@ -197,7 +197,7 @@ function renderSignInForm() {
       </div>
       <div class="field-group">
         <label for="login-id">Username, Email, or USN</label>
-        <input id="login-id" class="input" type="text" value="${esc(state.loginIdentifier)}" placeholder="e.g., admin, alice@student.edu, or 1MS22CS001" required />
+        <input id="login-id" class="input" type="text" value="${esc(state.loginIdentifier)}" placeholder="e.g., trishulbyneravana123@gmail.com or 1MS22CS001" required />
       </div>
       <div class="field-group">
         <label for="login-pass">Password</label>
@@ -212,7 +212,10 @@ function renderSignInForm() {
 
     <div class="demo-box">
       <div class="demo-box-title">Quick Demo Credentials</div>
-      <div class="demo-box-info">Admin: admin / admin123 &nbsp;•&nbsp; Student: alice (1MS22CS001) / student123</div>
+      <div class="demo-box-info">
+        Admins: meghan.dc19@gmail.com, trishulbyneravana123@gmail.com, adithyapy23@gmail.com (pass: admin123)<br/>
+        Student: alice (1MS22CS001) / student123
+      </div>
       <div class="demo-actions">
         <button type="button" id="fill-admin" class="btn btn-outline btn-sm">Fill Admin</button>
         <button type="button" id="fill-student" class="btn btn-outline btn-sm">Fill Student</button>
@@ -272,7 +275,7 @@ function bindSignInEvents() {
   };
   document.getElementById('fill-admin').onclick = () => {
     document.getElementById('login-role').value = 'ADMIN';
-    document.getElementById('login-id').value = 'admin';
+    document.getElementById('login-id').value = 'trishulbyneravana123@gmail.com';
     document.getElementById('login-pass').value = 'admin123';
   };
   document.getElementById('fill-student').onclick = () => {

@@ -127,7 +127,7 @@ public class LoginFrame extends JFrame {
 
         JLabel userLbl = UiUtils.createFieldLabel("Username, Email, or USN");
         userLbl.setAlignmentX(LEFT_ALIGNMENT);
-        identifierField = UiUtils.createTextField(24, "e.g., trishulbyneravana123@gmail.com or 1MS22CS001");
+        identifierField = UiUtils.createTextField(24, "e.g., student_username or 1MS22CS001");
         identifierField.putClientProperty("JTextField.leadingIcon", AppIcons.of(AppIcons.Kind.USER, 15, AppTheme.TEXT_MUTED));
         identifierField.setText(prefilledUsername);
         identifierField.setMaximumSize(new Dimension(Integer.MAX_VALUE, 40));
@@ -175,7 +175,7 @@ public class LoginFrame extends JFrame {
         JLabel demoInfo = new JLabel("Student: alice (1MS22CS001) / student123   •   Admin: Authorized Gmail only");
         demoInfo.setFont(AppTheme.FONT_SMALL);
         demoInfo.setForeground(AppTheme.TEXT_SECONDARY);
-        demoInfo.setToolTipText("Authorized Admin Emails: meghan.dc19@gmail.com, trishulbyneravana123@gmail.com, adithyapy23@gmail.com");
+        demoInfo.setToolTipText("Administrator access is limited to approved Gmail accounts.");
 
         JPanel demoActions = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
         demoActions.setOpaque(false);

@@ -329,6 +329,59 @@ button, input, select, textarea {
   background: #15803D;
 }
 
+.btn-logout {
+  background: #FEF2F2;
+  color: #B91C1C;
+  border: 1px solid #FECACA;
+}
+
+.btn-logout:hover:not(:disabled) {
+  background: #FEE2E2;
+  border-color: #FCA5A5;
+}
+
+.btn-logout-dark {
+  background: rgba(239, 68, 68, 0.16);
+  color: #FECACA;
+  border: 1px solid rgba(252, 165, 165, 0.45);
+}
+
+.btn-logout-dark:hover:not(:disabled) {
+  background: rgba(220, 38, 38, 0.35);
+  color: #FFFFFF;
+}
+
+.boot-loader,
+.panel-loader {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: var(--navy-primary);
+  font-weight: 600;
+}
+
+.panel-loader {
+  min-height: 220px;
+}
+
+.boot-spinner {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 3px solid var(--light-blue-border);
+  border-top-color: var(--blue-accent);
+  animation: oes-spin 0.65s linear infinite;
+}
+
+@keyframes oes-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 .auth-divider {
   display: flex;
   align-items: center;
@@ -545,6 +598,13 @@ button, input, select, textarea {
   margin: 0;
   font-size: 12px;
   color: var(--text-secondary);
+}
+
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
 }
 
 .role-pill {

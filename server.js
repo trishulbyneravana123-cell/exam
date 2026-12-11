@@ -1,6 +1,7 @@
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
+const zlib = require('node:zlib');
 
 // Load .env.local for local development when DATABASE_URL is not already in env
 function loadLocalEnv() {
@@ -42,6 +43,9 @@ const MIME_TYPES = {
   '.ico': 'image/x-icon'
 };
 
+const COMPRESSIBLE_EXTS = new Set(['.html', '.css', '.js', '.json', '.svg']);
+const staticCache = new Map();
+
 function serveStatic(req, res) {
   const urlObj = new URL(req.url, `http://localhost:${PORT}`);
   let reqPath = decodeURIComponent(urlObj.pathname);
@@ -55,10 +59,37 @@ function serveStatic(req, res) {
     filePath = path.join(PUBLIC_DIR, 'index.html');
   }
 
+  const stat = fs.statSync(filePath);
   const ext = path.extname(filePath).toLowerCase();
+  const etag = `W/"${stat.size}-${Math.floor(stat.mtimeMs)}"`;
+
+  if (req.headers['if-none-match'] === etag) {
+    res.statusCode = 304;
+    res.end();
+    return;
+  }
+
+  let entry = staticCache.get(filePath);
+  if (!entry || entry.mtimeMs !== stat.mtimeMs) {
+    const raw = fs.readFileSync(filePath);
+    const gzipped = COMPRESSIBLE_EXTS.has(ext) ? zlib.gzipSync(raw, { level: 6 }) : null;
+    entry = { mtimeMs: stat.mtimeMs, raw, gzipped };
+    staticCache.set(filePath, entry);
+  }
+
   res.statusCode = 200;
   res.setHeader('Content-Type', MIME_TYPES[ext] || 'application/octet-stream');
-  fs.createReadStream(filePath).pipe(res);
+  res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
+  res.setHeader('ETag', etag);
+
+  const acceptEncoding = String(req.headers['accept-encoding'] || '');
+  if (entry.gzipped && /\bgzip\b/i.test(acceptEncoding)) {
+    res.setHeader('Content-Encoding', 'gzip');
+    res.setHeader('Vary', 'Accept-Encoding');
+    res.end(entry.gzipped);
+  } else {
+    res.end(entry.raw);
+  }
 }
 
 getDb()

@@ -21,6 +21,8 @@ const state = {
   studentOverview: null,
   availableExams: [],
   studentResults: [],
+  adminTabLoading: false,
+  studentTabLoading: false,
   examSession: null // { exam, questions, answers: {}, flagged: Set, currentIndex, remainingSeconds, totalSeconds, timerId, submitting }
 };
 
@@ -198,7 +200,7 @@ function renderSignInForm() {
       </div>
       <div class="field-group">
         <label for="login-id">Username, Email, or USN</label>
-        <input id="login-id" class="input" type="text" value="${esc(state.loginIdentifier)}" placeholder="e.g., trishulbyneravana123@gmail.com or 1MS22CS001" required />
+        <input id="login-id" class="input" type="text" value="${esc(state.loginIdentifier)}" placeholder="e.g., student_username or 1MS22CS001" required />
       </div>
       <div class="field-group">
         <label for="login-pass">Password</label>
@@ -308,16 +310,27 @@ function bindSignInEvents() {
     const expectedRole = document.getElementById('login-role').value || null;
     state.loginIdentifier = identifier;
     state.loginRole = expectedRole || '';
+    const submitBtn = e.target.querySelector('button[type="submit"]');
+    const originalBtnText = submitBtn ? submitBtn.textContent : 'Login';
+    if (submitBtn) {
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Logging in...';
+    }
     try {
       const data = await api('/api/auth/login', {
         method: 'POST',
-        body: { identifier, password, expectedRole }
+        body: { identifier, password, expectedRole, withOverview: true }
       });
       state.user = data.user;
-      await enterDashboard();
+      await enterDashboard(data.overview || null);
     } catch (err) {
       state.authError = err.message;
       renderAuth();
+    } finally {
+      if (submitBtn && submitBtn.isConnected) {
+        submitBtn.disabled = false;
+        submitBtn.textContent = originalBtnText;
+      }
     }
   };
 }
@@ -358,33 +371,59 @@ function bindRegisterEvents() {
   };
 }
 
-async function enterDashboard() {
+async function enterDashboard(prefetchedOverview = null) {
   if (state.user.role === 'ADMIN') {
     state.adminTab = 'overview';
-    await loadAdminOverview();
+    if (prefetchedOverview) {
+      state.adminOverview = prefetchedOverview;
+    } else {
+      await loadAdminOverview();
+    }
     renderAdminDashboard();
   } else {
     state.studentTab = 'overview';
-    await loadStudentOverview();
+    if (prefetchedOverview) {
+      state.studentOverview = prefetchedOverview;
+    } else {
+      await loadStudentOverview();
+    }
     renderStudentDashboard();
   }
 }
 
+function resetCachedSessionData() {
+  state.adminOverview = null;
+  state.adminExams = [];
+  state.adminQuestionsExamId = null;
+  state.adminQuestions = [];
+  state.adminUsers = [];
+  state.adminResults = [];
+  state.studentOverview = null;
+  state.availableExams = [];
+  state.studentResults = [];
+  state.adminTabLoading = false;
+  state.studentTabLoading = false;
+}
+
 async function handleLogout() {
   if (state.examSession && !state.examSession.submitting) {
-    if (!confirm('You have an active examination in progress. Signing out will submit your current answers first. Continue?')) {
+    if (!confirm('You have an active examination in progress. Logging out will submit your current answers first. Continue?')) {
       return;
     }
     await submitActiveExam(true);
-  } else if (!confirm('Are you sure you want to sign out?')) {
+  } else if (!confirm('Are you sure you want to log out?')) {
     return;
   }
-  await api('/api/auth/logout', { method: 'POST' });
+  await api('/api/auth/logout', { method: 'POST', keepalive: true }).catch(() => ({}));
   clearInterval(state.examSession?.timerId);
   state.examSession = null;
   state.user = null;
+  state.loginIdentifier = '';
+  state.loginRole = '';
+  resetCachedSessionData();
+  state.authTab = 'signin';
   state.authError = '';
-  state.authSuccess = '';
+  state.authSuccess = 'You have been logged out successfully.';
   renderAuth();
 }
 
@@ -399,14 +438,19 @@ async function loadAdminExams() {
 }
 
 async function loadAdminQuestions(examId) {
-  await loadAdminExams();
+  if (state.adminExams.length === 0) {
+    await loadAdminExams();
+  }
   if (!examId && state.adminExams.length > 0) {
     examId = state.adminQuestionsExamId || state.adminExams[0].id;
   }
   state.adminQuestionsExamId = examId || null;
   if (examId) {
-    const data = await api(`/api/admin/exams/${examId}/questions`);
-    state.adminQuestions = data.questions;
+    const [, qData] = await Promise.all([
+      loadAdminExams(),
+      api(`/api/admin/exams/${examId}/questions`)
+    ]);
+    state.adminQuestions = qData.questions;
   } else {
     state.adminQuestions = [];
   }
@@ -418,9 +462,39 @@ async function loadAdminUsers() {
 }
 
 async function loadAdminResults() {
-  await loadAdminExams();
-  const data = await api('/api/admin/results');
-  state.adminResults = data.results;
+  const [, resData] = await Promise.all([
+    loadAdminExams(),
+    api('/api/admin/results')
+  ]);
+  state.adminResults = resData.results;
+}
+
+function hasCachedAdminTabData(tab) {
+  if (tab === 'overview') return Boolean(state.adminOverview);
+  if (tab === 'exams') return state.adminExams.length > 0;
+  if (tab === 'questions') return state.adminExams.length > 0 && state.adminQuestionsExamId !== null;
+  if (tab === 'users') return state.adminUsers.length > 0;
+  if (tab === 'results') return state.adminResults.length > 0 && state.adminExams.length > 0;
+  return false;
+}
+
+async function switchAdminTab(tab) {
+  state.adminTab = tab;
+  const cached = hasCachedAdminTabData(tab);
+  state.adminTabLoading = !cached;
+  renderAdminDashboard();
+  try {
+    if (tab === 'overview') await loadAdminOverview();
+    else if (tab === 'exams') await loadAdminExams();
+    else if (tab === 'questions') await loadAdminQuestions(state.adminQuestionsExamId);
+    else if (tab === 'users') await loadAdminUsers();
+    else if (tab === 'results') await loadAdminResults();
+  } finally {
+    if (state.user && state.user.role === 'ADMIN' && state.adminTab === tab) {
+      state.adminTabLoading = false;
+      renderAdminDashboard();
+    }
+  }
 }
 
 function renderAdminDashboard() {
@@ -458,7 +532,7 @@ function renderAdminDashboard() {
               <div class="user-chip-meta">@${esc(state.user.username)} • ADMIN</div>
             </div>
           </div>
-          <button id="btn-logout" class="btn btn-outline btn-full btn-sm">Sign Out</button>
+          <button id="btn-logout" class="btn btn-logout-dark btn-full btn-sm">Log Out</button>
         </div>
       </aside>
 
@@ -468,7 +542,10 @@ function renderAdminDashboard() {
             <h1>${esc(title)}</h1>
             <p>${esc(subtitle)}</p>
           </div>
-          <div class="role-pill">Signed in: ${esc(state.user.fullName)} (Administrator)</div>
+          <div class="topbar-actions">
+            <div class="role-pill">Signed in: ${esc(state.user.fullName)} (Administrator)</div>
+            <button id="btn-topbar-logout" class="btn btn-logout btn-sm">Log Out</button>
+          </div>
         </header>
         <main class="content" id="admin-content"></main>
       </div>
@@ -476,19 +553,16 @@ function renderAdminDashboard() {
   `;
 
   document.querySelectorAll('.nav-item').forEach((btn) => {
-    btn.onclick = async () => {
-      state.adminTab = btn.dataset.tab;
-      if (state.adminTab === 'overview') await loadAdminOverview();
-      if (state.adminTab === 'exams') await loadAdminExams();
-      if (state.adminTab === 'questions') await loadAdminQuestions(state.adminQuestionsExamId);
-      if (state.adminTab === 'users') await loadAdminUsers();
-      if (state.adminTab === 'results') await loadAdminResults();
-      renderAdminDashboard();
-    };
+    btn.onclick = () => switchAdminTab(btn.dataset.tab);
   });
   document.getElementById('btn-logout').onclick = handleLogout;
+  document.getElementById('btn-topbar-logout').onclick = handleLogout;
 
   const content = document.getElementById('admin-content');
+  if (state.adminTabLoading) {
+    content.innerHTML = `<div class="panel-loader"><div class="boot-spinner" aria-hidden="true"></div><div>Loading ${esc(title)}...</div></div>`;
+    return;
+  }
   if (state.adminTab === 'overview') renderAdminOverview(content);
   else if (state.adminTab === 'exams') renderAdminExams(content);
   else if (state.adminTab === 'questions') renderAdminQuestions(content);
@@ -1091,6 +1165,35 @@ async function loadStudentResults() {
   state.studentResults = data.results;
 }
 
+function hasCachedStudentTabData(tab) {
+  if (tab === 'overview') return Boolean(state.studentOverview);
+  if (tab === 'exams') return state.availableExams.length > 0;
+  if (tab === 'results') return state.studentResults.length > 0;
+  return true;
+}
+
+async function switchStudentTab(tab) {
+  state.studentTab = tab;
+  if (tab === 'profile') {
+    state.studentTabLoading = false;
+    renderStudentDashboard();
+    return;
+  }
+  const cached = hasCachedStudentTabData(tab);
+  state.studentTabLoading = !cached;
+  renderStudentDashboard();
+  try {
+    if (tab === 'overview') await loadStudentOverview();
+    else if (tab === 'exams') await loadAvailableExams();
+    else if (tab === 'results') await loadStudentResults();
+  } finally {
+    if (state.user && state.user.role === 'STUDENT' && state.studentTab === tab && !state.examSession) {
+      state.studentTabLoading = false;
+      renderStudentDashboard();
+    }
+  }
+}
+
 function renderStudentDashboard() {
   if (state.examSession) {
     renderExamSession();
@@ -1129,7 +1232,7 @@ function renderStudentDashboard() {
               <div class="user-chip-meta">${esc(state.user.usn || '@' + state.user.username)} • STUDENT</div>
             </div>
           </div>
-          <button id="btn-logout" class="btn btn-outline btn-full btn-sm">Sign Out</button>
+          <button id="btn-logout" class="btn btn-logout-dark btn-full btn-sm">Log Out</button>
         </div>
       </aside>
 
@@ -1139,7 +1242,10 @@ function renderStudentDashboard() {
             <h1>${esc(title)}</h1>
             <p>${esc(subtitle)}</p>
           </div>
-          <div class="role-pill">Signed in: ${esc(state.user.fullName)}${state.user.usn ? ` • USN: ${esc(state.user.usn)}` : ''}</div>
+          <div class="topbar-actions">
+            <div class="role-pill">Signed in: ${esc(state.user.fullName)}${state.user.usn ? ` • USN: ${esc(state.user.usn)}` : ''}</div>
+            <button id="btn-topbar-logout" class="btn btn-logout btn-sm">Log Out</button>
+          </div>
         </header>
         <main class="content" id="student-content"></main>
       </div>
@@ -1147,17 +1253,16 @@ function renderStudentDashboard() {
   `;
 
   document.querySelectorAll('[data-stab]').forEach((btn) => {
-    btn.onclick = async () => {
-      state.studentTab = btn.dataset.stab;
-      if (state.studentTab === 'overview') await loadStudentOverview();
-      if (state.studentTab === 'exams') await loadAvailableExams();
-      if (state.studentTab === 'results') await loadStudentResults();
-      renderStudentDashboard();
-    };
+    btn.onclick = () => switchStudentTab(btn.dataset.stab);
   });
   document.getElementById('btn-logout').onclick = handleLogout;
+  document.getElementById('btn-topbar-logout').onclick = handleLogout;
 
   const content = document.getElementById('student-content');
+  if (state.studentTabLoading) {
+    content.innerHTML = `<div class="panel-loader"><div class="boot-spinner" aria-hidden="true"></div><div>Loading ${esc(title)}...</div></div>`;
+    return;
+  }
   if (state.studentTab === 'overview') renderStudentOverview(content);
   else if (state.studentTab === 'exams') renderAvailableExams(content);
   else if (state.studentTab === 'results') renderStudentResults(content);
@@ -1321,6 +1426,7 @@ function renderExamSession() {
         <div class="toolbar-group">
           <div id="exam-timer-pill" class="timer-pill ${s.remainingSeconds <= 60 ? 'urgent' : ''}">${fmtTime(s.remainingSeconds)}</div>
           <button id="btn-submit-exam" class="btn btn-success">Submit Exam</button>
+          <button id="btn-exam-logout" class="btn btn-logout-dark btn-sm">Log Out</button>
         </div>
       </header>
 
@@ -1401,6 +1507,7 @@ function renderExamSession() {
       : 'Submit your examination answers now?';
     if (confirm(msg)) submitActiveExam(false);
   };
+  document.getElementById('btn-exam-logout').onclick = handleLogout;
 }
 
 async function submitActiveExam(autoSubmitted) {
@@ -1493,6 +1600,13 @@ function renderStudentProfile(container) {
           <div class="field-group"><label>Confirm New Password</label><input id="cp-confirm" class="input" type="password" required /></div>
           <button type="submit" class="btn btn-soft">Update Password</button>
         </form>
+        <div style="border-top:1px solid var(--border-subtle);margin-top:20px;padding-top:16px;display:flex;justify-content:space-between;align-items:center;gap:12px;">
+          <div>
+            <strong style="color:var(--navy-dark);">Account Session</strong>
+            <div style="font-size:12px;color:var(--text-secondary);">End your current session safely.</div>
+          </div>
+          <button type="button" id="btn-profile-logout" class="btn btn-logout">Log Out</button>
+        </div>
       </div>
     </div>
   `;
@@ -1534,6 +1648,7 @@ function renderStudentProfile(container) {
       document.getElementById('pass-msg').innerHTML = `<div class="alert alert-error">${esc(err.message)}</div>`;
     }
   };
+  document.getElementById('btn-profile-logout').onclick = handleLogout;
 }
 
 async function openResultBreakdownModal(resultId) {
@@ -1590,14 +1705,11 @@ async function bootstrap() {
     window.history.replaceState({}, '', window.location.pathname);
   }
   try {
-    const [meRes, provRes] = await Promise.all([
-      api('/api/auth/me'),
-      api('/api/auth/providers').catch(() => ({ googleEnabled: false }))
-    ]);
-    state.googleEnabled = Boolean(provRes?.googleEnabled);
+    const meRes = await api('/api/auth/me?withOverview=1');
+    state.googleEnabled = Boolean(meRes?.googleEnabled);
     state.user = meRes.user;
     if (state.user) {
-      await enterDashboard();
+      await enterDashboard(meRes.overview || null);
     } else {
       renderAuth();
     }

@@ -49,6 +49,7 @@ public final class DatabaseManager {
             SchemaInitializer.createTables(conn);
             SampleDataSeeder.seedIfEmpty(conn);
             SampleDataSeeder.syncAuthorizedAdmins(conn);
+            SampleDataSeeder.syncDefaultExamBank(conn);
         } catch (SQLException ex) {
             throw new IllegalStateException("Failed to initialize SQLite database", ex);
         }

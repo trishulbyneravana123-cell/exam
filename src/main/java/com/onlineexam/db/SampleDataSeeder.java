@@ -11,8 +11,12 @@ import java.sql.Statement;
 import java.sql.Types;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * Seeds sample users, exams, questions, and historical results on first database creation.
@@ -43,117 +47,36 @@ public final class SampleDataSeeder {
             int bobId = insertUser(conn, "Bob Martinez", "bob", "1MS22CS002", "bob@student.edu",
                     PasswordHasher.hash("student123"), "STUDENT", now);
 
-            // Exam 1: Core Java & OOP (Single Attempt Only)
-            int javaExamId = insertExam(conn,
-                    "Core Java & OOP Fundamentals",
-                    "Evaluates understanding of Java 17 syntax, object-oriented principles, collections, and exception handling.",
-                    "Java Programming",
-                    15, 50, 30, true, false, adminId, now);
+            Map<String, Integer> seededExamIds = new HashMap<>();
+            Map<Integer, List<Integer>> seededQuestionIds = new HashMap<>();
 
-            List<Integer> javaQuestions = new ArrayList<>();
-            javaQuestions.add(insertQuestion(conn, javaExamId,
-                    "Which keyword prevents a Java class from being subclassed?",
-                    "static", "final", "abstract", "sealed", "B", 10,
-                    "Declaring a class as final prevents inheritance by any subclass.", now));
-            javaQuestions.add(insertQuestion(conn, javaExamId,
-                    "Which collection guarantees unique elements while maintaining insertion order?",
-                    "HashSet", "TreeSet", "LinkedHashSet", "ArrayList", "C", 10,
-                    "LinkedHashSet maintains a doubly-linked list across entries to preserve insertion order.", now));
-            javaQuestions.add(insertQuestion(conn, javaExamId,
-                    "In Java, what happens when a checked exception is not caught in a method?",
-                    "It compiles and fails at runtime",
-                    "The method must declare it using the throws keyword",
-                    "The JVM automatically suppresses it",
-                    "It converts into an Error", "B", 10,
-                    "Checked exceptions must either be handled with try-catch or declared in the method signature.", now));
-            javaQuestions.add(insertQuestion(conn, javaExamId,
-                    "Which interface provides natural ordering for objects via compareTo()?",
-                    "Comparator", "Comparable", "Iterable", "Serializable", "B", 10,
-                    "java.lang.Comparable defines int compareTo(T o) for natural ordering.", now));
-            javaQuestions.add(insertQuestion(conn, javaExamId,
-                    "Which Java 17 feature lets you declare immutable data carrier classes concisely?",
-                    "record", "enum", "var", "interface", "A", 10,
-                    "Java records generate constructors, accessors, equals, hashCode, and toString automatically.", now));
+            for (ExamCatalog.ExamSeed examSeed : ExamCatalog.getExams()) {
+                int totalMarks = examSeed.questions().stream().mapToInt(ExamCatalog.QuestionSeed::marks).sum();
+                int examId = insertExam(conn,
+                        examSeed.title(),
+                        examSeed.description(),
+                        examSeed.subject(),
+                        examSeed.durationMinutes(),
+                        totalMarks,
+                        examSeed.passingMarks(),
+                        examSeed.published(),
+                        examSeed.allowMultipleAttempts(),
+                        adminId,
+                        now);
+                seededExamIds.put(examSeed.title(), examId);
+                List<Integer> qIds = new ArrayList<>();
+                for (ExamCatalog.QuestionSeed qSeed : examSeed.questions()) {
+                    qIds.add(insertQuestion(conn, examId,
+                            qSeed.text(), qSeed.a(), qSeed.b(), qSeed.c(), qSeed.d(),
+                            qSeed.correctOption(), qSeed.marks(), qSeed.explanation(), now));
+                }
+                seededQuestionIds.put(examId, qIds);
+            }
 
-            // Exam 2: SQL & Relational Databases (Multiple attempts allowed)
-            int sqlExamId = insertExam(conn,
-                    "SQL & Relational Database Design",
-                    "Tests relational algebra, normalization, joins, indexing, and JDBC PreparedStatement safety.",
-                    "Database Systems",
-                    10, 50, 30, true, true, adminId, now);
-
-            List<Integer> sqlQuestions = new ArrayList<>();
-            sqlQuestions.add(insertQuestion(conn, sqlExamId,
-                    "Which SQL clause filters grouped rows after aggregation?",
-                    "WHERE", "ORDER BY", "HAVING", "GROUP BY", "C", 10,
-                    "HAVING filters groups created by GROUP BY, whereas WHERE filters individual rows first.", now));
-            sqlQuestions.add(insertQuestion(conn, sqlExamId,
-                    "Why is PreparedStatement preferred over Statement in JDBC?",
-                    "It eliminates the need for database drivers",
-                    "It prevents SQL injection by separating SQL structure from parameters",
-                    "It automatically creates database tables",
-                    "It bypasses transaction locks", "B", 10,
-                    "Parameterized queries bind user input safely instead of concatenating SQL strings.", now));
-            sqlQuestions.add(insertQuestion(conn, sqlExamId,
-                    "Which normal form eliminates transitive dependencies of non-key attributes?",
-                    "First Normal Form (1NF)", "Second Normal Form (2NF)",
-                    "Third Normal Form (3NF)", "Unnormalized Form", "C", 10,
-                    "3NF requires 2NF and ensures no non-prime attribute depends transitively on a candidate key.", now));
-            sqlQuestions.add(insertQuestion(conn, sqlExamId,
-                    "Which JOIN returns all rows from the left table and matched rows from the right table?",
-                    "INNER JOIN", "LEFT OUTER JOIN", "CROSS JOIN", "SELF JOIN", "B", 10,
-                    "LEFT OUTER JOIN preserves unmatched rows from the left table with NULLs for right-side columns.", now));
-            sqlQuestions.add(insertQuestion(conn, sqlExamId,
-                    "What does ON DELETE CASCADE do on a foreign key constraint?",
-                    "Blocks deletion of parent rows",
-                    "Sets child foreign keys to NULL",
-                    "Automatically deletes referencing child rows when the parent row is deleted",
-                    "Duplicates the parent row", "C", 10,
-                    "ON DELETE CASCADE propagates deletion from parent records to dependent child records.", now));
-
-            // Exam 3: Data Structures & Algorithms (Multiple attempts allowed)
-            int dsaExamId = insertExam(conn,
-                    "Data Structures & Algorithms",
-                    "Assesses time complexity, stacks, queues, trees, and searching/sorting algorithms.",
-                    "Computer Science",
-                    15, 50, 30, true, true, adminId, now);
-
-            insertQuestion(conn, dsaExamId,
-                    "What is the worst-case time complexity of binary search on a sorted array of size n?",
-                    "O(1)", "O(log n)", "O(n)", "O(n log n)", "B", 10,
-                    "Binary search halves the search interval on each comparison.", now);
-            insertQuestion(conn, dsaExamId,
-                    "Which data structure operates in Last-In, First-Out (LIFO) order?",
-                    "Queue", "Stack", "Min-Heap", "Graph", "B", 10,
-                    "A Stack pushes and pops elements from the top in LIFO order.", now);
-            insertQuestion(conn, dsaExamId,
-                    "Which tree traversal visits nodes in sorted ascending order for a Binary Search Tree?",
-                    "Preorder", "Inorder", "Postorder", "Level-order", "B", 10,
-                    "Inorder traversal (Left -> Root -> Right) yields ascending keys in a BST.", now);
-            insertQuestion(conn, dsaExamId,
-                    "Which sorting algorithm has guaranteed O(n log n) worst-case time complexity?",
-                    "Quick Sort", "Bubble Sort", "Merge Sort", "Insertion Sort", "C", 10,
-                    "Merge Sort always splits and merges in O(n log n) even on adversarial inputs.", now);
-            insertQuestion(conn, dsaExamId,
-                    "What is the average lookup time complexity of a well-sized hash table?",
-                    "O(1)", "O(log n)", "O(n)", "O(n^2)", "A", 10,
-                    "With a good hash function and low load factor, hash table lookups take O(1) expected time.", now);
-
-            // Exam 4: Draft exam for admin demonstration
-            int draftExamId = insertExam(conn,
-                    "Software Engineering & Testing",
-                    "Draft assessment covering SDLC models, unit testing, and clean architecture.",
-                    "Software Engineering",
-                    10, 20, 12, false, false, adminId, now);
-
-            insertQuestion(conn, draftExamId,
-                    "Which testing level verifies individual classes or methods in isolation?",
-                    "System Testing", "Unit Testing", "Acceptance Testing", "Regression Testing", "B", 10,
-                    "Unit tests validate small isolated units such as services and utility methods.", now);
-            insertQuestion(conn, draftExamId,
-                    "Which SOLID principle states that classes should be open for extension but closed for modification?",
-                    "Single Responsibility", "Open-Closed Principle", "Liskov Substitution", "Dependency Inversion", "B", 10,
-                    "The Open-Closed Principle encourages extending behavior via abstraction without altering existing code.", now);
+            int javaExamId = seededExamIds.get("Core Java & OOP Fundamentals");
+            List<Integer> javaQuestions = seededQuestionIds.get(javaExamId).subList(0, 5);
+            int sqlExamId = seededExamIds.get("SQL & Relational Database Design");
+            List<Integer> sqlQuestions = seededQuestionIds.get(sqlExamId).subList(0, 5);
 
             // Sample historical attempts so dashboards immediately showcase analytics
             seedSampleResult(conn, javaExamId, aliceId, 40, 50, 80.0, 4, 1, 0, true, 412,
@@ -164,6 +87,95 @@ public final class SampleDataSeeder {
                     LocalDateTime.now().minusDays(1).toString(),
                     sqlQuestions, List.of("C", "B", "A", "B", "D"), List.of(true, true, false, true, false));
 
+            conn.commit();
+        } catch (SQLException ex) {
+            conn.rollback();
+            throw ex;
+        } finally {
+            conn.setAutoCommit(previousAutoCommit);
+        }
+    }
+
+    public static void syncDefaultExamBank(Connection conn) throws SQLException {
+        Integer adminId = null;
+        try (PreparedStatement ps = conn.prepareStatement(
+                "SELECT id FROM users WHERE role = 'ADMIN' AND active = 1 ORDER BY id ASC LIMIT 1");
+             ResultSet rs = ps.executeQuery()) {
+            if (rs.next()) {
+                adminId = rs.getInt(1);
+            }
+        }
+        if (adminId == null) {
+            return;
+        }
+
+        Map<String, Integer> existingExams = new HashMap<>();
+        Map<Integer, Integer> existingPassingMarks = new HashMap<>();
+        try (PreparedStatement ps = conn.prepareStatement("SELECT id, title, passing_marks FROM exams");
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                int id = rs.getInt("id");
+                existingExams.put(rs.getString("title"), id);
+                existingPassingMarks.put(id, rs.getInt("passing_marks"));
+            }
+        }
+
+        Map<Integer, Set<String>> existingQuestions = new HashMap<>();
+        try (PreparedStatement ps = conn.prepareStatement("SELECT exam_id, question_text FROM questions");
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                existingQuestions.computeIfAbsent(rs.getInt("exam_id"), k -> new HashSet<>())
+                        .add(rs.getString("question_text"));
+            }
+        }
+
+        boolean previousAutoCommit = conn.getAutoCommit();
+        conn.setAutoCommit(false);
+        try {
+            String now = LocalDateTime.now().toString();
+            for (ExamCatalog.ExamSeed examSeed : ExamCatalog.getExams()) {
+                Integer examId = existingExams.get(examSeed.title());
+                boolean newlyCreated = (examId == null);
+                if (newlyCreated) {
+                    int totalMarks = examSeed.questions().stream().mapToInt(ExamCatalog.QuestionSeed::marks).sum();
+                    examId = insertExam(conn,
+                            examSeed.title(),
+                            examSeed.description(),
+                            examSeed.subject(),
+                            examSeed.durationMinutes(),
+                            totalMarks,
+                            examSeed.passingMarks(),
+                            examSeed.published(),
+                            examSeed.allowMultipleAttempts(),
+                            adminId,
+                            now);
+                }
+
+                Set<String> presentTexts = existingQuestions.getOrDefault(examId, Set.of());
+                int insertedCount = 0;
+                for (ExamCatalog.QuestionSeed qSeed : examSeed.questions()) {
+                    if (!presentTexts.contains(qSeed.text())) {
+                        insertQuestion(conn, examId,
+                                qSeed.text(), qSeed.a(), qSeed.b(), qSeed.c(), qSeed.d(),
+                                qSeed.correctOption(), qSeed.marks(), qSeed.explanation(), now);
+                        insertedCount++;
+                    }
+                }
+
+                if (!newlyCreated && insertedCount > 0) {
+                    int oldPass = existingPassingMarks.getOrDefault(examId, 0);
+                    int nextPass = oldPass <= 30 ? examSeed.passingMarks() : oldPass;
+                    try (PreparedStatement upd = conn.prepareStatement(
+                            "UPDATE exams SET total_marks = COALESCE((SELECT SUM(marks) FROM questions WHERE exam_id = ?), 0), "
+                                    + "duration_minutes = ?, passing_marks = ? WHERE id = ?")) {
+                        upd.setInt(1, examId);
+                        upd.setInt(2, examSeed.durationMinutes());
+                        upd.setInt(3, nextPass);
+                        upd.setInt(4, examId);
+                        upd.executeUpdate();
+                    }
+                }
+            }
             conn.commit();
         } catch (SQLException ex) {
             conn.rollback();

@@ -1,6 +1,31 @@
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
+
+// Load .env.local for local development when DATABASE_URL is not already in env
+function loadLocalEnv() {
+  if (process.env.DB_PATH) return;
+  const envPath = path.join(__dirname, '.env.local');
+  if (!fs.existsSync(envPath)) return;
+  const lines = fs.readFileSync(envPath, 'utf8').split(/\r?\n/);
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const eq = trimmed.indexOf('=');
+    if (eq <= 0) continue;
+    const key = trimmed.slice(0, eq).trim();
+    let val = trimmed.slice(eq + 1).trim();
+    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+      val = val.slice(1, -1);
+    }
+    if (process.env[key] === undefined) {
+      process.env[key] = val;
+    }
+  }
+}
+
+loadLocalEnv();
+
 const { handleApi } = require('./lib/router');
 const { getDb } = require('./lib/db');
 
@@ -36,18 +61,22 @@ function serveStatic(req, res) {
   fs.createReadStream(filePath).pipe(res);
 }
 
-// Initialize SQLite schema and seed data on startup
-getDb();
+getDb()
+  .then((db) => {
+    const server = http.createServer((req, res) => {
+      const urlPath = (req.url || '/').split('?')[0];
+      if (urlPath.startsWith('/api')) {
+        handleApi(req, res);
+      } else {
+        serveStatic(req, res);
+      }
+    });
 
-const server = http.createServer((req, res) => {
-  const urlPath = (req.url || '/').split('?')[0];
-  if (urlPath.startsWith('/api')) {
-    handleApi(req, res);
-  } else {
-    serveStatic(req, res);
-  }
-});
-
-server.listen(PORT, '0.0.0.0', () => {
-  console.log(`Online Examination System web server running at http://localhost:${PORT}`);
-});
+    server.listen(PORT, '0.0.0.0', () => {
+      console.log(`Online Examination System web server running at http://localhost:${PORT} (${db.isPostgres ? 'Neon Postgres' : 'SQLite'})`);
+    });
+  })
+  .catch((err) => {
+    console.error('Failed to initialize database:', err);
+    process.exit(1);
+  });

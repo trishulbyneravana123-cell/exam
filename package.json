@@ -4,10 +4,13 @@
   "private": true,
   "description": "Online Examination System web launcher (localhost:8080 & Vercel) sharing the Java Swing SQLite schema and workflows",
   "engines": {
-    "node": "24.x"
+    "node": "26.x"
   },
   "scripts": {
     "dev": "node server.js",
     "start": "node server.js"
+  },
+  "dependencies": {
+    "@neondatabase/serverless": "^1.2.2"
   }
 }

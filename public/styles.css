@@ -745,6 +745,16 @@ td {
   gap: 16px;
 }
 
+.kpi-grid-smart {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.kpi-grid-smart .stat-card-wide {
+  grid-column: span 1;
+}
+
 .stat-card {
   background: #FFFFFF;
   border: 1px solid var(--border-subtle);
@@ -805,6 +815,135 @@ td {
   display: grid;
   grid-template-columns: 1.55fr 1fr;
   gap: 16px;
+}
+
+.charts-grid-equal {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+/* Interactive Smart Analytics Controls & Tooltips */
+.chart-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  background: var(--light-blue-tint);
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+}
+
+.chart-tab {
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 5px 10px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+  white-space: nowrap;
+}
+
+.chart-tab:hover {
+  color: var(--navy-dark);
+}
+
+.chart-tab.active {
+  background: #FFFFFF;
+  color: var(--navy-primary);
+  box-shadow: var(--shadow-xs);
+}
+
+.chart-inspector {
+  margin-top: 12px;
+  padding: 10px 13px;
+  border-radius: 10px;
+  background: var(--light-blue-bg);
+  border: 1px solid var(--light-blue-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--navy-dark);
+}
+
+.chart-inspector-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.chart-inspector-hint {
+  font-size: 11px;
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.interactive-row {
+  padding: 8px 10px;
+  margin: 0 -10px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.interactive-row:hover,
+.interactive-row.is-active {
+  background: var(--light-blue-tint);
+  border-color: var(--light-blue-border);
+}
+
+.legend-item.interactive-seg {
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, transform 0.12s ease;
+}
+
+.legend-item.interactive-seg:hover,
+.legend-item.interactive-seg.is-active {
+  border-color: var(--blue-accent);
+  background: var(--light-blue-bg);
+}
+
+.svg-chart-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.svg-bar,
+.svg-pt,
+.svg-seg {
+  cursor: pointer;
+  transition: opacity 0.15s ease, transform 0.15s ease, stroke-width 0.15s ease;
+}
+
+.svg-bar:hover,
+.svg-bar.is-active {
+  opacity: 0.88;
+}
+
+.svg-seg:hover,
+.svg-seg.is-active {
+  stroke-width: 18;
+}
+
+.chart-card-footer {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+  color: var(--text-secondary);
 }
 
 .card {
@@ -1529,9 +1668,18 @@ tbody tr:hover {
   background: var(--light-blue-tint);
 }
 
+@media (max-width: 1180px) {
+  .kpi-grid-smart {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 1080px) {
-  .charts-grid {
+  .charts-grid, .charts-grid-equal {
     grid-template-columns: 1fr;
+  }
+  .kpi-grid-smart {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -1577,7 +1725,7 @@ tbody tr:hover {
     background: rgba(9, 21, 43, 0.45);
     z-index: 40;
   }
-  .kpi-grid, .kpi-grid-3, .exam-session-body, .grid-2, .read-only-grid, .opt-list {
+  .kpi-grid, .kpi-grid-3, .kpi-grid-smart, .exam-session-body, .grid-2, .read-only-grid, .opt-list {
     grid-template-columns: 1fr;
   }
   .topbar {
@@ -1586,5 +1734,32 @@ tbody tr:hover {
   }
   .content {
     padding: 16px;
+  }
+}
+
+@media (max-width: 640px) {
+  .card {
+    padding: 16px;
+  }
+  .stat-value {
+    font-size: 24px;
+  }
+  .donut-wrap {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .chart-tabs {
+    width: 100%;
+    overflow-x: auto;
+  }
+  .cta-banner {
+    padding: 16px 18px;
+  }
+  .cta-actions {
+    width: 100%;
+  }
+  .cta-actions .btn {
+    flex: 1 1 auto;
+    justify-content: center;
   }
 }

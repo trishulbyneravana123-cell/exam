@@ -31,6 +31,21 @@ const state = {
   studentResultStatus: 'ALL',
   adminTabLoading: false,
   studentTabLoading: false,
+  adminAnalyticsUI: {
+    studentMetric: 'avg',
+    subjectMetric: 'avg',
+    passMode: 'outcome',
+    activeStudentIdx: 0,
+    activeExamIdx: 0,
+    activeSubjectIdx: 0,
+    activePassIdx: 0
+  },
+  studentAnalyticsUI: {
+    historyMode: 'trend',
+    activeHistoryIdx: -1,
+    activeSubjectIdx: 0,
+    activePassIdx: 0
+  },
   examSession: null // { exam, questions, answers: {}, flagged: Set, currentIndex, remainingSeconds, totalSeconds, endTimestampMs, timerId, saveTimerId, submitting }
 };
 
@@ -343,40 +358,179 @@ function renderSubjectBarChart(subjectBreakdown, emptyMsg) {
   `;
 }
 
-function renderScoreTrendChart(recentResults, emptyMsg) {
-  const items = Array.isArray(recentResults) ? recentResults.slice(0, 8).reverse() : [];
+function renderScoreTrendChart(recentResults, emptyMsg, options = {}) {
+  const raw = Array.isArray(recentResults) ? recentResults : [];
+  const items = options.chronological ? raw.slice(-20) : raw.slice(0, 8).reverse();
   if (items.length === 0) {
     return `<div class="chart-empty">${esc(emptyMsg)}</div>`;
   }
-  const w = 480;
-  const h = 164;
-  const padX = 28;
-  const padY = 18;
+  const w = 540;
+  const h = 186;
+  const padX = 34;
+  const padY = 20;
   const innerW = w - padX * 2;
-  const innerH = h - padY * 2 - 14;
+  const innerH = h - padY * 2 - 18;
+  const activeIdx = Number.isInteger(options.activeIdx) && options.activeIdx >= 0 && options.activeIdx < items.length
+    ? options.activeIdx
+    : items.length - 1;
   const coords = items.map((r, i) => {
     const x = items.length === 1 ? w / 2 : padX + (i / (items.length - 1)) * innerW;
     const pct = Math.min(100, Math.max(0, Number(r.percentage) || 0));
     const y = padY + innerH - (pct / 100) * innerH;
-    return { x, y, pct, label: r.examTitle.slice(0, 12) };
+    return { x, y, pct, r };
   });
   const linePts = coords.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
   const areaPts = `${coords[0].x.toFixed(1)},${(padY + innerH).toFixed(1)} ${linePts} ${coords[coords.length - 1].x.toFixed(1)},${(padY + innerH).toFixed(1)}`;
+  const interactive = Boolean(options.interactive);
   return `
-    <svg viewBox="0 0 ${w} ${h}" style="width:100%;height:auto;display:block;" aria-label="Score progression chart">
-      ${[0, 50, 100].map((v) => {
-        const y = padY + innerH - (v / 100) * innerH;
-        return `<line x1="${padX}" y1="${y}" x2="${w - padX}" y2="${y}" stroke="#E2E8F0" stroke-dasharray="3 3"/><text x="4" y="${y + 4}" fill="#64748B" font-size="10">${v}%</text>`;
-      }).join('')}
-      ${coords.length > 1 ? `<polygon points="${areaPts}" fill="rgba(37, 99, 235, 0.10)"/>` : ''}
-      ${coords.length > 1 ? `<polyline fill="none" stroke="#2563EB" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" points="${linePts}"/>` : ''}
-      ${coords.map((p, idx) => `
-        <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="4.5" fill="#FFFFFF" stroke="#173870" stroke-width="2.5"/>
-        <text x="${p.x.toFixed(1)}" y="${(p.y - 9).toFixed(1)}" text-anchor="middle" fill="#0F2347" font-size="10" font-weight="700">${Math.round(p.pct)}%</text>
-        <text x="${p.x.toFixed(1)}" y="${h - 4}" text-anchor="middle" fill="#64748B" font-size="9.5">#${idx + 1}</text>
-      `).join('')}
-    </svg>
+    <div class="svg-chart-wrap">
+      <svg viewBox="0 0 ${w} ${h}" style="width:100%;height:auto;display:block;min-width:290px;" aria-label="Score progression chart">
+        ${[0, 50, 100].map((v) => {
+          const y = padY + innerH - (v / 100) * innerH;
+          return `<line x1="${padX}" y1="${y}" x2="${w - padX}" y2="${y}" stroke="#E2E8F0" stroke-dasharray="3 3"/><text x="4" y="${y + 4}" fill="#64748B" font-size="10">${v}%</text>`;
+        }).join('')}
+        ${coords.length > 1 ? `<polygon points="${areaPts}" fill="rgba(37, 99, 235, 0.11)"/>` : ''}
+        ${coords.length > 1 ? `<polyline fill="none" stroke="#2563EB" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" points="${linePts}"/>` : ''}
+        ${coords.map((p, idx) => {
+          const isAct = interactive && idx === activeIdx;
+          const color = p.r.passed ? '#059669' : '#DC2626';
+          return `
+            <g class="${interactive ? `svg-pt ${isAct ? 'is-active' : ''}` : ''}" ${interactive ? `data-trend-idx="${idx}" tabindex="0" role="button" aria-label="${esc(p.r.examTitle)} ${Math.round(p.pct)} percent"` : ''}>
+              <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="15" fill="transparent"/>
+              ${isAct ? `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="9" fill="rgba(37,99,235,0.16)"/>` : ''}
+              <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${isAct ? '5.5' : '4.5'}" fill="#FFFFFF" stroke="${interactive ? color : '#173870'}" stroke-width="2.5"/>
+              <text x="${p.x.toFixed(1)}" y="${(p.y - 10).toFixed(1)}" text-anchor="middle" fill="#0F2347" font-size="10" font-weight="700">${Math.round(p.pct)}%</text>
+              <text x="${p.x.toFixed(1)}" y="${h - 4}" text-anchor="middle" fill="#64748B" font-size="9.5">#${idx + 1}</text>
+            </g>
+          `;
+        }).join('')}
+      </svg>
+    </div>
   `;
+}
+
+function renderVerticalBarSvg(items, cfg) {
+  if (!items || items.length === 0) {
+    return `<div class="chart-empty">${esc(cfg.emptyMsg)}</div>`;
+  }
+  const count = items.length;
+  const w = Math.max(460, count * 64);
+  const h = 210;
+  const padL = 36;
+  const padR = 14;
+  const padT = 18;
+  const padB = 42;
+  const innerW = w - padL - padR;
+  const innerH = h - padT - padB;
+  const slotW = innerW / count;
+  const barW = Math.min(36, Math.max(18, slotW * 0.56));
+  const maxVal = cfg.maxVal || 100;
+
+  return `
+    <div class="svg-chart-wrap">
+      <svg viewBox="0 0 ${w} ${h}" style="width:100%;height:auto;display:block;min-width:${Math.min(460, count * 58)}px;" aria-label="${esc(cfg.ariaLabel)}">
+        ${[0, 50, 100].map((pct) => {
+          const valLabel = cfg.unit === '%' ? `${pct}%` : Math.round((pct / 100) * maxVal);
+          const y = padT + innerH - (pct / 100) * innerH;
+          return `<line x1="${padL}" y1="${y}" x2="${w - padR}" y2="${y}" stroke="#E2E8F0" stroke-dasharray="3 3"/><text x="4" y="${y + 4}" fill="#64748B" font-size="10">${valLabel}</text>`;
+        }).join('')}
+        ${items.map((item, idx) => {
+          const rawVal = Math.max(0, Number(cfg.getValue(item)) || 0);
+          const ratio = Math.min(1, rawVal / (maxVal || 1));
+          const bh = Math.max(4, ratio * innerH);
+          const bx = padL + idx * slotW + (slotW - barW) / 2;
+          const by = padT + innerH - bh;
+          const isAct = idx === cfg.activeIdx;
+          const fill = isAct ? '#1D4ED8' : (cfg.getColor ? cfg.getColor(item) : '#3B82F6');
+          const shortLbl = String(cfg.getLabel(item) || '').slice(0, 9);
+          return `
+            <g class="svg-bar ${isAct ? 'is-active' : ''}" data-chart-item="${esc(cfg.key)}" data-idx="${idx}" tabindex="0" role="button" aria-label="${esc(cfg.getLabel(item))}">
+              <rect x="${(padL + idx * slotW).toFixed(1)}" y="${padT}" width="${slotW.toFixed(1)}" height="${innerH + padB}" fill="transparent"/>
+              <rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="6" fill="${fill}"/>
+              <text x="${(bx + barW / 2).toFixed(1)}" y="${(by - 5).toFixed(1)}" text-anchor="middle" fill="#0F2347" font-size="10" font-weight="700">${esc(cfg.formatTop(item))}</text>
+              <text x="${(bx + barW / 2).toFixed(1)}" y="${h - 14}" text-anchor="middle" fill="${isAct ? '#0F2347' : '#64748B'}" font-size="10" font-weight="${isAct ? '700' : '600'}">${esc(shortLbl)}</text>
+            </g>
+          `;
+        }).join('')}
+      </svg>
+    </div>
+  `;
+}
+
+function renderMultiSegmentDonut(segments, centerValue, centerLabel, activeIdx, dataKey, emptyMsg) {
+  const total = segments.reduce((sum, s) => sum + (Number(s.count) || 0), 0);
+  if (total === 0) {
+    return `<div class="chart-empty">${esc(emptyMsg)}</div>`;
+  }
+  const r = 52;
+  const c = 2 * Math.PI * r;
+  let offset = 0;
+  return `
+    <div class="donut-wrap">
+      <div class="donut-svg-box">
+        <svg viewBox="0 0 132 132" width="138" height="138" aria-label="${esc(centerLabel)} distribution chart">
+          <circle cx="66" cy="66" r="${r}" fill="none" stroke="#E2E8F0" stroke-width="15"/>
+          ${segments.map((seg, idx) => {
+            if (!seg.count) return '';
+            const arc = (seg.count / total) * c;
+            const segEl = `<circle class="svg-seg ${idx === activeIdx ? 'is-active' : ''}" data-chart-item="${esc(dataKey)}" data-idx="${idx}" cx="66" cy="66" r="${r}" fill="none" stroke="${seg.color}" stroke-width="${idx === activeIdx ? 18 : 15}" stroke-dasharray="${arc.toFixed(2)} ${c.toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}" transform="rotate(-90 66 66)" stroke-linecap="butt"/>`;
+            offset += arc;
+            return segEl;
+          }).join('')}
+        </svg>
+        <div class="donut-center">
+          <strong class="tabular-nums">${esc(centerValue)}</strong>
+          <span>${esc(centerLabel)}</span>
+        </div>
+      </div>
+      <div class="chart-legend">
+        ${segments.map((seg, idx) => `
+          <div class="legend-item interactive-seg ${idx === activeIdx ? 'is-active' : ''}" data-chart-item="${esc(dataKey)}" data-idx="${idx}" tabindex="0" role="button">
+            <span class="legend-left"><span class="legend-dot" style="background:${seg.color};"></span>${esc(seg.label)}</span>
+            <strong class="tabular-nums">${seg.count}</strong>
+          </div>
+        `).join('')}
+      </div>
+    </div>
+  `;
+}
+
+function wireInteractiveAnalytics(container, key, items, renderInspector, onAction) {
+  const inspector = container.querySelector(`[data-inspector="${key}"]`);
+  const update = (idx) => {
+    const clamped = Math.max(0, Math.min(items.length - 1, Number(idx) || 0));
+    container.querySelectorAll(`[data-chart-item="${key}"]`).forEach((el) => {
+      el.classList.toggle('is-active', Number(el.dataset.idx) === clamped);
+    });
+    if (inspector && items[clamped]) {
+      inspector.innerHTML = renderInspector(items[clamped], clamped);
+      const actBtn = inspector.querySelector('[data-inspector-action]');
+      if (actBtn && onAction) actBtn.onclick = () => onAction(items[clamped], clamped);
+    }
+    return clamped;
+  };
+  container.querySelectorAll(`[data-chart-item="${key}"]`).forEach((el) => {
+    const idx = Number(el.dataset.idx);
+    const select = () => {
+      update(idx);
+      if (key === 'admin-student') state.adminAnalyticsUI.activeStudentIdx = idx;
+      else if (key === 'admin-exam') state.adminAnalyticsUI.activeExamIdx = idx;
+      else if (key === 'admin-subject') state.adminAnalyticsUI.activeSubjectIdx = idx;
+      else if (key === 'admin-pass') state.adminAnalyticsUI.activePassIdx = idx;
+      else if (key === 'student-subject') state.studentAnalyticsUI.activeSubjectIdx = idx;
+      else if (key === 'student-pass') state.studentAnalyticsUI.activePassIdx = idx;
+    };
+    el.addEventListener('mouseenter', select);
+    el.addEventListener('focus', select);
+    el.addEventListener('click', (e) => {
+      select();
+      if (el.dataset.openModal === 'true' && onAction && items[idx]) {
+        e.stopPropagation();
+        onAction(items[idx], idx);
+      }
+    });
+  });
+  if (items.length > 0) update(0);
 }
 
 // ---------------- AUTH VIEW ----------------
@@ -873,55 +1027,201 @@ function renderAdminDashboard() {
 }
 
 function renderAdminOverview(container) {
-  const { stats, recentResults, subjectBreakdown = [] } = state.adminOverview;
+  const {
+    stats,
+    recentResults = [],
+    subjectBreakdown = [],
+    studentPerformance = [],
+    examParticipation = [],
+    scoreBands = { band0_39: 0, band40_59: 0, band60_79: 0, band80_100: 0 }
+  } = state.adminOverview;
+  const ui = state.adminAnalyticsUI;
   const passedCount = stats.passedCount ?? recentResults.filter((r) => r.passed).length;
   const failedCount = stats.failedCount ?? Math.max(0, stats.totalSubmissions - passedCount);
+  const activeStudents = stats.activeStudents ?? stats.totalStudents;
+  const avgMarks = Number(stats.averageMarks || 0).toFixed(1);
+  const avgTotalMarks = Number(stats.averageTotalMarks || 0).toFixed(1);
+  const participationRate = Number(stats.participationRate || 0).toFixed(1);
+
+  const studentIdx = Math.min(Math.max(0, ui.activeStudentIdx), Math.max(0, studentPerformance.length - 1));
+  const examIdx = Math.min(Math.max(0, ui.activeExamIdx), Math.max(0, examParticipation.length - 1));
+  const subjIdx = Math.min(Math.max(0, ui.activeSubjectIdx), Math.max(0, subjectBreakdown.length - 1));
+
+  const maxSubjAttempts = Math.max(1, ...subjectBreakdown.map((s) => Number(s.attempts) || 0));
+  const maxExamAttempts = Math.max(1, ...examParticipation.map((e) => Number(e.totalAttempts) || 0));
+
+  const passSegments = ui.passMode === 'bands'
+    ? [
+        { label: '80–100% Distinction', count: Number(scoreBands.band80_100) || 0, color: '#059669' },
+        { label: '60–79% First Class', count: Number(scoreBands.band60_79) || 0, color: '#2563EB' },
+        { label: '40–59% Pass Range', count: Number(scoreBands.band40_59) || 0, color: '#D97706' },
+        { label: '0–39% Needs Review', count: Number(scoreBands.band0_39) || 0, color: '#DC2626' }
+      ]
+    : [
+        { label: 'Passed', count: passedCount, color: '#059669' },
+        { label: 'Failed', count: failedCount, color: '#DC2626' }
+      ];
 
   container.innerHTML = `
     <div class="kpi-grid">
       <div class="stat-card">
-        <div class="stat-top"><span class="stat-label">Total Exams</span><span class="stat-icon">${svgIcon('exams')}</span></div>
-        <span class="stat-value">${stats.totalExams}</span>
-        <span class="stat-sub">${stats.publishedExams} published • ${Math.max(0, stats.totalExams - stats.publishedExams)} draft</span>
-      </div>
-      <div class="stat-card">
-        <div class="stat-top"><span class="stat-label">Question Bank</span><span class="stat-icon">${svgIcon('questions')}</span></div>
-        <span class="stat-value">${stats.totalQuestions}</span>
-        <span class="stat-sub">Active MCQ items</span>
-      </div>
-      <div class="stat-card">
-        <div class="stat-top"><span class="stat-label">Registered Students</span><span class="stat-icon">${svgIcon('users')}</span></div>
+        <div class="stat-top"><span class="stat-label">Total Students</span><span class="stat-icon">${svgIcon('users')}</span></div>
         <span class="stat-value">${stats.totalStudents}</span>
-        <span class="stat-sub">Verified learner accounts</span>
+        <span class="stat-sub">${activeStudents} active learner account${activeStudents === 1 ? '' : 's'}</span>
       </div>
       <div class="stat-card">
-        <div class="stat-top"><span class="stat-label">Total Submissions</span><span class="stat-icon">${svgIcon('results')}</span></div>
-        <span class="stat-value">${stats.totalSubmissions}</span>
-        <span class="stat-sub">Avg score: ${Number(stats.averagePercentage).toFixed(1)}%</span>
+        <div class="stat-top"><span class="stat-label">Total Examinations</span><span class="stat-icon">${svgIcon('exams')}</span></div>
+        <span class="stat-value">${stats.totalExams}</span>
+        <span class="stat-sub">${Math.max(0, stats.totalExams - stats.publishedExams)} unpublished draft${Math.max(0, stats.totalExams - stats.publishedExams) === 1 ? '' : 's'}</span>
+      </div>
+      <div class="stat-card">
+        <div class="stat-top"><span class="stat-label">Active Examinations</span><span class="stat-icon">${svgIcon('check')}</span></div>
+        <span class="stat-value">${stats.publishedExams}</span>
+        <span class="stat-sub">Published assessments</span>
+      </div>
+      <div class="stat-card">
+        <div class="stat-top"><span class="stat-label">Total Questions</span><span class="stat-icon">${svgIcon('questions')}</span></div>
+        <span class="stat-value">${stats.totalQuestions}</span>
+        <span class="stat-sub">Banked MCQ items</span>
       </div>
     </div>
 
-    <div class="charts-grid">
+    <div class="kpi-grid-3">
+      <div class="stat-card">
+        <div class="stat-top"><span class="stat-label">Average Marks</span><span class="stat-icon">${svgIcon('chart')}</span></div>
+        <span class="stat-value">${stats.totalSubmissions > 0 ? `${avgMarks} / ${avgTotalMarks}` : '0'}</span>
+        <span class="stat-sub">Mean score: ${Number(stats.averagePercentage || 0).toFixed(1)}% (${stats.totalSubmissions} submissions)</span>
+      </div>
+      <div class="stat-card">
+        <div class="stat-top"><span class="stat-label">Pass Percentage</span><span class="stat-icon">${svgIcon('award')}</span></div>
+        <span class="stat-value">${Number(stats.passRatePercentage || 0).toFixed(1)}%</span>
+        <span class="stat-sub">${passedCount} passed • ${failedCount} failed</span>
+      </div>
+      <div class="stat-card">
+        <div class="stat-top"><span class="stat-label">Examination Participation</span><span class="stat-icon">${svgIcon('results')}</span></div>
+        <span class="stat-value">${participationRate}%</span>
+        <span class="stat-sub">${stats.participatingStudents ?? 0} of ${stats.totalStudents} students attempted</span>
+      </div>
+    </div>
+
+    <div class="charts-grid-equal">
       <div class="card">
         <div class="card-header">
           <div>
-            <h2 class="card-title">Subject Performance Overview</h2>
-            <p class="card-subtitle">Real average score percentage across submitted examinations by subject</p>
+            <h2 class="card-title">Student Performance</h2>
+            <p class="card-subtitle">Top students ranked by ${ui.studentMetric === 'best' ? 'highest' : 'average'} examination score</p>
           </div>
-          <span class="badge badge-info">${svgIcon('chart')} Live Data</span>
+          <div class="chart-tabs" role="tablist" aria-label="Student metric">
+            <button type="button" class="chart-tab ${ui.studentMetric === 'avg' ? 'active' : ''}" data-admin-student-mode="avg">Avg %</button>
+            <button type="button" class="chart-tab ${ui.studentMetric === 'best' ? 'active' : ''}" data-admin-student-mode="best">Best %</button>
+          </div>
         </div>
-        ${renderSubjectBarChart(subjectBreakdown, 'No examination submissions recorded yet.')}
+        ${studentPerformance.length === 0
+          ? `<div class="chart-empty">No student submissions recorded yet.</div>`
+          : `<div class="bar-chart">
+              ${studentPerformance.map((s, idx) => {
+                const val = ui.studentMetric === 'best' ? Number(s.bestPercentage) : Number(s.averagePercentage);
+                const pct = Math.min(100, Math.max(0, val || 0));
+                return `
+                  <div class="bar-row interactive-row ${idx === studentIdx ? 'is-active' : ''}" data-chart-item="admin-student" data-idx="${idx}" tabindex="0" role="button">
+                    <div class="bar-row-meta">
+                      <span class="bar-row-label">${esc(s.fullName)} ${s.usn ? `<span class="muted">(${esc(s.usn)})</span>` : ''}</span>
+                      <span class="bar-row-val tabular-nums">${pct.toFixed(1)}% • ${s.attempts} attempt${s.attempts === 1 ? '' : 's'}</span>
+                    </div>
+                    <div class="h-bar-track"><div class="h-bar-fill" style="width:${pct}%"></div></div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+            <div class="chart-inspector" data-inspector="admin-student"></div>`}
       </div>
 
       <div class="card">
         <div class="card-header">
           <div>
-            <h2 class="card-title">Outcome Distribution</h2>
-            <p class="card-subtitle">Overall pass vs fail ratio</p>
+            <h2 class="card-title">Examination Participation</h2>
+            <p class="card-subtitle">Student turnout (% of learners) and total attempts per exam</p>
           </div>
-          <span class="badge badge-success">${svgIcon('award')} ${Math.round(stats.passRatePercentage)}% Pass</span>
+          <span class="badge badge-info">${svgIcon('users')} ${participationRate}% Turnout</span>
         </div>
-        ${renderPassFailDonut(passedCount, failedCount, stats.passRatePercentage, 'No graded submissions yet.')}
+        ${renderVerticalBarSvg(examParticipation, {
+          key: 'admin-exam',
+          emptyMsg: 'No examinations available yet.',
+          ariaLabel: 'Examination participation chart',
+          maxVal: 100,
+          unit: '%',
+          activeIdx: examIdx,
+          getValue: (e) => Number(e.participationRate) || 0,
+          getLabel: (e) => e.title,
+          formatTop: (e) => `${Math.round(Number(e.participationRate) || 0)}%`,
+          getColor: (e) => (e.published ? '#2563EB' : '#94A3B8')
+        })}
+        ${examParticipation.length > 0 ? `<div class="chart-inspector" data-inspector="admin-exam"></div>` : ''}
+      </div>
+    </div>
+
+    <div class="charts-grid-equal">
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Pass / Fail Analysis</h2>
+            <p class="card-subtitle">${ui.passMode === 'bands' ? 'Score distribution across grade tiers' : 'Overall pass vs fail ratio across graded attempts'}</p>
+          </div>
+          <div class="chart-tabs" role="tablist" aria-label="Pass fail mode">
+            <button type="button" class="chart-tab ${ui.passMode === 'outcome' ? 'active' : ''}" data-admin-pass-mode="outcome">Pass / Fail</button>
+            <button type="button" class="chart-tab ${ui.passMode === 'bands' ? 'active' : ''}" data-admin-pass-mode="bands">Score Bands</button>
+          </div>
+        </div>
+        ${renderMultiSegmentDonut(
+          passSegments,
+          ui.passMode === 'bands' ? String(stats.totalSubmissions) : `${Math.round(stats.passRatePercentage)}%`,
+          ui.passMode === 'bands' ? 'Submissions' : 'Pass Rate',
+          Math.min(ui.activePassIdx, Math.max(0, passSegments.length - 1)),
+          'admin-pass',
+          'No graded submissions yet.'
+        )}
+        ${stats.totalSubmissions > 0 ? `<div class="chart-inspector" data-inspector="admin-pass"></div>` : ''}
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Subject-Wise Performance</h2>
+            <p class="card-subtitle">Compare ${ui.subjectMetric === 'pass' ? 'pass rate' : ui.subjectMetric === 'attempts' ? 'submission volume' : 'average score'} by subject</p>
+          </div>
+          <div class="chart-tabs" role="tablist" aria-label="Subject metric">
+            <button type="button" class="chart-tab ${ui.subjectMetric === 'avg' ? 'active' : ''}" data-admin-subj-mode="avg">Avg %</button>
+            <button type="button" class="chart-tab ${ui.subjectMetric === 'pass' ? 'active' : ''}" data-admin-subj-mode="pass">Pass %</button>
+            <button type="button" class="chart-tab ${ui.subjectMetric === 'attempts' ? 'active' : ''}" data-admin-subj-mode="attempts">Volume</button>
+          </div>
+        </div>
+        ${subjectBreakdown.length === 0
+          ? `<div class="chart-empty">No examination submissions recorded yet.</div>`
+          : `<div class="bar-chart">
+              ${subjectBreakdown.map((s, idx) => {
+                const subPassPct = s.attempts ? (Number(s.passedCount || 0) / s.attempts) * 100 : 0;
+                const widthPct = ui.subjectMetric === 'pass'
+                  ? subPassPct
+                  : ui.subjectMetric === 'attempts'
+                    ? ((Number(s.attempts) || 0) / maxSubjAttempts) * 100
+                    : Number(s.averagePercentage) || 0;
+                const valLabel = ui.subjectMetric === 'pass'
+                  ? `${subPassPct.toFixed(1)}% pass • ${s.passedCount || 0}/${s.attempts}`
+                  : ui.subjectMetric === 'attempts'
+                    ? `${s.attempts} attempt${s.attempts === 1 ? '' : 's'} • ${Number(s.averagePercentage).toFixed(1)}% avg`
+                    : `${Number(s.averagePercentage).toFixed(1)}% avg • ${s.attempts} attempt${s.attempts === 1 ? '' : 's'}`;
+                return `
+                  <div class="bar-row interactive-row ${idx === subjIdx ? 'is-active' : ''}" data-chart-item="admin-subject" data-idx="${idx}" tabindex="0" role="button">
+                    <div class="bar-row-meta">
+                      <span class="bar-row-label">${esc(s.subject)}</span>
+                      <span class="bar-row-val tabular-nums">${valLabel}</span>
+                    </div>
+                    <div class="h-bar-track"><div class="h-bar-fill" style="width:${Math.min(100, Math.max(0, widthPct))}%"></div></div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+            <div class="chart-inspector" data-inspector="admin-subject"></div>`}
       </div>
     </div>
 
@@ -956,6 +1256,79 @@ function renderAdminOverview(container) {
       </div>
     </div>
   `;
+
+  container.querySelectorAll('[data-admin-student-mode]').forEach((btn) => {
+    btn.onclick = () => {
+      state.adminAnalyticsUI.studentMetric = btn.dataset.adminStudentMode;
+      renderAdminOverview(container);
+    };
+  });
+  container.querySelectorAll('[data-admin-pass-mode]').forEach((btn) => {
+    btn.onclick = () => {
+      state.adminAnalyticsUI.passMode = btn.dataset.adminPassMode;
+      state.adminAnalyticsUI.activePassIdx = 0;
+      renderAdminOverview(container);
+    };
+  });
+  container.querySelectorAll('[data-admin-subj-mode]').forEach((btn) => {
+    btn.onclick = () => {
+      state.adminAnalyticsUI.subjectMetric = btn.dataset.adminSubjMode;
+      renderAdminOverview(container);
+    };
+  });
+
+  if (studentPerformance.length > 0) {
+    wireInteractiveAnalytics(container, 'admin-student', studentPerformance, (s) => `
+      <div class="chart-inspector-main">
+        <strong>${esc(s.fullName)}</strong>
+        <span class="meta-chip">Avg ${Number(s.averagePercentage).toFixed(1)}%</span>
+        <span class="meta-chip">Best ${Number(s.bestPercentage).toFixed(1)}%</span>
+        <span>${s.passedCount}/${s.attempts} passed</span>
+      </div>
+      <button type="button" class="btn btn-soft btn-sm" data-inspector-action>Student History</button>
+    `, (s) => openStudentDetailsModal(s.id));
+  }
+
+  if (examParticipation.length > 0) {
+    wireInteractiveAnalytics(container, 'admin-exam', examParticipation, (e) => `
+      <div class="chart-inspector-main">
+        <strong>${esc(e.title)}</strong>
+        <span class="meta-chip">${esc(e.subject)}</span>
+        <span>${e.uniqueStudents}/${stats.totalStudents} students (${Number(e.participationRate).toFixed(1)}%) • ${e.totalAttempts}/${maxExamAttempts} top attempts</span>
+      </div>
+      <button type="button" class="btn btn-soft btn-sm" data-inspector-action>View Participation</button>
+    `, (e) => openParticipationModal(e.id));
+  }
+
+  if (stats.totalSubmissions > 0) {
+    wireInteractiveAnalytics(container, 'admin-pass', passSegments, (seg) => {
+      const share = stats.totalSubmissions > 0 ? ((seg.count / stats.totalSubmissions) * 100).toFixed(1) : '0.0';
+      return `
+        <div class="chart-inspector-main">
+          <span class="legend-dot" style="background:${seg.color};"></span>
+          <strong>${esc(seg.label)}</strong>
+          <span>${seg.count} submission${seg.count === 1 ? '' : 's'} (${share}% of total)</span>
+        </div>
+        <span class="chart-inspector-hint">Hover or tap any slice to inspect</span>
+      `;
+    });
+  }
+
+  if (subjectBreakdown.length > 0) {
+    wireInteractiveAnalytics(container, 'admin-subject', subjectBreakdown, (s) => {
+      const passPct = s.attempts ? ((Number(s.passedCount || 0) / s.attempts) * 100).toFixed(1) : '0.0';
+      return `
+        <div class="chart-inspector-main">
+          <strong>${esc(s.subject)}</strong>
+          <span class="meta-chip">Avg ${Number(s.averagePercentage).toFixed(1)}%</span>
+          <span class="meta-chip">Pass ${passPct}%</span>
+          <span>${s.attempts} attempt${s.attempts === 1 ? '' : 's'}</span>
+        </div>
+        <span class="chart-inspector-hint">Hover or tap subject bars to compare</span>
+      `;
+    });
+  }
+
   document.getElementById('ov-go-exams').onclick = () => switchAdminTab('exams');
   document.getElementById('ov-go-results').onclick = () => switchAdminTab('results');
 }
@@ -1993,31 +2366,48 @@ function renderStudentDashboard() {
 }
 
 function renderStudentOverview(container) {
-  const { stats, recentResults, upcomingExams = [] } = state.studentOverview;
+  const {
+    stats,
+    recentResults = [],
+    upcomingExams = [],
+    performanceHistory = [],
+    subjectBreakdown = []
+  } = state.studentOverview;
+  const ui = state.studentAnalyticsUI;
+  const history = performanceHistory.length > 0 ? performanceHistory : recentResults.slice().reverse();
   const passedCount = stats.passedCount ?? recentResults.filter((r) => r.passed).length;
   const failedCount = stats.failedCount ?? Math.max(0, stats.totalSubmissions - passedCount);
+  const attemptsCount = stats.distinctExamsAttempted ?? stats.totalSubmissions;
+  const highestPct = Number(stats.highestPercentage || 0);
+  const activeHistIdx = ui.activeHistoryIdx >= 0 && ui.activeHistoryIdx < history.length
+    ? ui.activeHistoryIdx
+    : Math.max(0, history.length - 1);
+  const studentSegments = [
+    { label: 'Passed', count: passedCount, color: '#059669' },
+    { label: 'Failed', count: failedCount, color: '#DC2626' }
+  ];
 
   container.innerHTML = `
     <div class="kpi-grid">
       <div class="stat-card">
-        <div class="stat-top"><span class="stat-label">Available Exams</span><span class="stat-icon">${svgIcon('exams')}</span></div>
-        <span class="stat-value">${stats.publishedExams}</span>
-        <span class="stat-sub">${upcomingExams.length} scheduled upcoming</span>
-      </div>
-      <div class="stat-card">
-        <div class="stat-top"><span class="stat-label">Completed Exams</span><span class="stat-icon">${svgIcon('check')}</span></div>
-        <span class="stat-value">${stats.totalSubmissions}</span>
-        <span class="stat-sub">Submitted attempts</span>
+        <div class="stat-top"><span class="stat-label">Exams Attempted</span><span class="stat-icon">${svgIcon('exams')}</span></div>
+        <span class="stat-value">${attemptsCount}</span>
+        <span class="stat-sub">${stats.totalSubmissions} total submission${stats.totalSubmissions === 1 ? '' : 's'} • ${stats.publishedExams} available</span>
       </div>
       <div class="stat-card">
         <div class="stat-top"><span class="stat-label">Average Score</span><span class="stat-icon">${svgIcon('chart')}</span></div>
-        <span class="stat-value">${Number(stats.averagePercentage).toFixed(1)}%</span>
-        <span class="stat-sub">Across all attempts</span>
+        <span class="stat-value">${Number(stats.averagePercentage || 0).toFixed(1)}%</span>
+        <span class="stat-sub">${stats.totalSubmissions > 0 ? `Mean ${Number(stats.averageScore || 0).toFixed(1)} / ${Number(stats.averageTotalMarks || 0).toFixed(1)} marks` : 'Across completed attempts'}</span>
       </div>
       <div class="stat-card">
-        <div class="stat-top"><span class="stat-label">Pass Rate</span><span class="stat-icon">${svgIcon('award')}</span></div>
-        <span class="stat-value">${Math.round(stats.passRatePercentage)}%</span>
-        <span class="stat-sub">Exams cleared</span>
+        <div class="stat-top"><span class="stat-label">Highest Score</span><span class="stat-icon">${svgIcon('award')}</span></div>
+        <span class="stat-value">${highestPct.toFixed(1)}%</span>
+        <span class="stat-sub">${stats.highestExamTitle ? `${esc(stats.highestExamTitle)} (${stats.highestScore}/${stats.highestTotalMarks})` : 'Complete an exam to set peak'}</span>
+      </div>
+      <div class="stat-card">
+        <div class="stat-top"><span class="stat-label">Pass Rate</span><span class="stat-icon">${svgIcon('check')}</span></div>
+        <span class="stat-value">${Math.round(Number(stats.passRatePercentage || 0))}%</span>
+        <span class="stat-sub">${passedCount} passed • ${failedCount} failed</span>
       </div>
     </div>
 
@@ -2030,6 +2420,60 @@ function renderStudentOverview(container) {
         <button class="btn btn-accent" id="cta-exams">${svgIcon('exams')} <span>Available Exams</span></button>
         <button class="btn btn-soft" id="cta-results">${svgIcon('results')} <span>Previous Results</span></button>
         <button class="btn btn-outline" id="cta-profile">${svgIcon('profile')} <span>My Profile</span></button>
+      </div>
+    </div>
+
+    <div class="charts-grid">
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Performance History</h2>
+            <p class="card-subtitle">${ui.historyMode === 'subject' ? 'Your average & peak scores grouped by subject' : 'Interactive score progression across your examination attempts'}</p>
+          </div>
+          <div class="chart-tabs" role="tablist" aria-label="Student chart view">
+            <button type="button" class="chart-tab ${ui.historyMode === 'trend' ? 'active' : ''}" data-student-hist-mode="trend">Score Trend</button>
+            <button type="button" class="chart-tab ${ui.historyMode === 'subject' ? 'active' : ''}" data-student-hist-mode="subject">By Subject</button>
+          </div>
+        </div>
+        ${ui.historyMode === 'subject'
+          ? (subjectBreakdown.length === 0
+              ? `<div class="chart-empty">Attempt your first examination to compare subject performance.</div>`
+              : `<div class="bar-chart">
+                  ${subjectBreakdown.map((s, idx) => {
+                    const pct = Math.min(100, Math.max(0, Number(s.averagePercentage) || 0));
+                    return `
+                      <div class="bar-row interactive-row ${idx === Math.min(ui.activeSubjectIdx, subjectBreakdown.length - 1) ? 'is-active' : ''}" data-chart-item="student-subject" data-idx="${idx}" tabindex="0" role="button">
+                        <div class="bar-row-meta">
+                          <span class="bar-row-label">${esc(s.subject)}</span>
+                          <span class="bar-row-val tabular-nums">${pct.toFixed(1)}% avg • Best ${Number(s.highestPercentage || 0).toFixed(1)}%</span>
+                        </div>
+                        <div class="h-bar-track"><div class="h-bar-fill" style="width:${pct}%"></div></div>
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+                <div class="chart-inspector" data-inspector="student-subject"></div>`)
+          : `${renderScoreTrendChart(history, 'Attempt your first examination to visualize your score progression.', { interactive: true, chronological: true, activeIdx: activeHistIdx })}
+             ${history.length > 0 ? `<div class="chart-inspector" id="student-history-inspector"></div>` : ''}`}
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Pass / Fail Summary</h2>
+            <p class="card-subtitle">Outcome distribution across submitted attempts</p>
+          </div>
+          <span class="badge badge-success">${svgIcon('award')} ${Math.round(Number(stats.passRatePercentage || 0))}% Pass</span>
+        </div>
+        ${renderMultiSegmentDonut(
+          studentSegments,
+          `${Math.round(Number(stats.passRatePercentage || 0))}%`,
+          'Pass Rate',
+          Math.min(ui.activePassIdx, 1),
+          'student-pass',
+          'No completed attempts yet.'
+        )}
+        ${stats.totalSubmissions > 0 ? `<div class="chart-inspector" data-inspector="student-pass"></div>` : ''}
       </div>
     </div>
 
@@ -2060,35 +2504,11 @@ function renderStudentOverview(container) {
           </table></div>`}
     </div>
 
-    <div class="charts-grid">
-      <div class="card">
-        <div class="card-header">
-          <div>
-            <h2 class="card-title">Recent Score Progression</h2>
-            <p class="card-subtitle">Your chronological percentage trend across completed exams</p>
-          </div>
-          <span class="badge badge-info">${svgIcon('chart')} Score Trend</span>
-        </div>
-        ${renderScoreTrendChart(recentResults, 'Attempt your first examination to visualize your score progression.')}
-      </div>
-
-      <div class="card">
-        <div class="card-header">
-          <div>
-            <h2 class="card-title">My Pass / Fail Breakdown</h2>
-            <p class="card-subtitle">Outcome summary of submitted attempts</p>
-          </div>
-          <span class="badge badge-success">${svgIcon('award')} ${Math.round(stats.passRatePercentage)}% Pass</span>
-        </div>
-        ${renderPassFailDonut(passedCount, failedCount, stats.passRatePercentage, 'No completed attempts yet.')}
-      </div>
-    </div>
-
     <div class="card">
       <div class="card-header">
         <div>
-          <h2 class="card-title">My Recent Examination Results</h2>
-          <p class="card-subtitle">Review your scores and detailed question explanations</p>
+          <h2 class="card-title">Recent Examination Results</h2>
+          <p class="card-subtitle">Review your latest scores and detailed question breakdowns</p>
         </div>
       </div>
       <div class="table-wrap">
@@ -2112,6 +2532,70 @@ function renderStudentOverview(container) {
       </div>
     </div>
   `;
+
+  container.querySelectorAll('[data-student-hist-mode]').forEach((btn) => {
+    btn.onclick = () => {
+      state.studentAnalyticsUI.historyMode = btn.dataset.studentHistMode;
+      renderStudentOverview(container);
+    };
+  });
+
+  if (ui.historyMode === 'subject' && subjectBreakdown.length > 0) {
+    wireInteractiveAnalytics(container, 'student-subject', subjectBreakdown, (s) => `
+      <div class="chart-inspector-main">
+        <strong>${esc(s.subject)}</strong>
+        <span class="meta-chip">Avg ${Number(s.averagePercentage).toFixed(1)}%</span>
+        <span class="meta-chip">Peak ${Number(s.highestPercentage || 0).toFixed(1)}%</span>
+        <span>${s.passedCount || 0}/${s.attempts} passed</span>
+      </div>
+      <span class="chart-inspector-hint">Hover or tap subject bars to compare</span>
+    `);
+  } else if (ui.historyMode === 'trend' && history.length > 0) {
+    const visibleHistory = history.slice(-20);
+    const insp = document.getElementById('student-history-inspector');
+    const setPoint = (idx) => {
+      const clamped = Math.max(0, Math.min(visibleHistory.length - 1, Number(idx) || 0));
+      state.studentAnalyticsUI.activeHistoryIdx = clamped;
+      container.querySelectorAll('[data-trend-idx]').forEach((pt) => {
+        pt.classList.toggle('is-active', Number(pt.dataset.trendIdx) === clamped);
+      });
+      const r = visibleHistory[clamped];
+      if (insp && r) {
+        insp.innerHTML = `
+          <div class="chart-inspector-main">
+            <strong>${esc(r.examTitle)}</strong>
+            <span class="meta-chip">${esc(r.subject)}</span>
+            <span>${r.score}/${r.totalMarks} (${Number(r.percentage).toFixed(1)}%)</span>
+            <span class="badge ${r.passed ? 'badge-success' : 'badge-danger'}">${r.passed ? 'PASSED' : 'FAILED'}</span>
+          </div>
+          <button type="button" class="btn btn-soft btn-sm" id="btn-insp-breakdown">View Breakdown</button>
+        `;
+        document.getElementById('btn-insp-breakdown').onclick = () => openResultBreakdownModal(r.id);
+      }
+    };
+    container.querySelectorAll('[data-trend-idx]').forEach((pt) => {
+      const idx = Number(pt.dataset.trendIdx);
+      pt.addEventListener('mouseenter', () => setPoint(idx));
+      pt.addEventListener('focus', () => setPoint(idx));
+      pt.addEventListener('click', () => setPoint(idx));
+    });
+    setPoint(activeHistIdx);
+  }
+
+  if (stats.totalSubmissions > 0) {
+    wireInteractiveAnalytics(container, 'student-pass', studentSegments, (seg) => {
+      const share = stats.totalSubmissions > 0 ? ((seg.count / stats.totalSubmissions) * 100).toFixed(1) : '0.0';
+      return `
+        <div class="chart-inspector-main">
+          <span class="legend-dot" style="background:${seg.color};"></span>
+          <strong>${esc(seg.label)}</strong>
+          <span>${seg.count} attempt${seg.count === 1 ? '' : 's'} (${share}%)</span>
+        </div>
+        <span class="chart-inspector-hint">Hover or tap a segment to inspect</span>
+      `;
+    });
+  }
+
   document.getElementById('cta-exams').onclick = () => switchStudentTab('exams');
   document.getElementById('cta-results').onclick = () => switchStudentTab('results');
   document.getElementById('cta-profile').onclick = () => switchStudentTab('profile');

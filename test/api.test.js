@@ -284,6 +284,21 @@ test('resumable exam attempt, single-attempt duplicate guard, and CSV formula es
   const stuOv = await reqJson('/api/overview/student', { cookie: stuCookie });
   assert.equal(stuOv.status, 200);
   assert.ok(stuOv.json.upcomingExams.some((e) => e.id === createdExam.json.exam.id));
+  assert.ok(typeof stuOv.json.stats.highestPercentage === 'number');
+  assert.ok(typeof stuOv.json.stats.averageScore === 'number');
+  assert.ok(stuOv.json.stats.distinctExamsAttempted >= 1);
+  assert.ok(Array.isArray(stuOv.json.performanceHistory) && stuOv.json.performanceHistory.length >= 1);
+  assert.ok(Array.isArray(stuOv.json.subjectBreakdown) && stuOv.json.subjectBreakdown.length >= 1);
+
+  const adminOv = await reqJson('/api/admin/overview', { cookie: adminCookie });
+  assert.equal(adminOv.status, 200);
+  assert.ok(typeof adminOv.json.stats.averageMarks === 'number');
+  assert.ok(typeof adminOv.json.stats.participationRate === 'number');
+  assert.ok(adminOv.json.stats.participatingStudents >= 1);
+  assert.ok(adminOv.json.stats.activeStudents >= 1);
+  assert.ok(adminOv.json.scoreBands && typeof adminOv.json.scoreBands.band0_39 === 'number');
+  assert.ok(Array.isArray(adminOv.json.studentPerformance) && adminOv.json.studentPerformance.length >= 1);
+  assert.ok(Array.isArray(adminOv.json.examParticipation) && adminOv.json.examParticipation.length >= 1);
 
   const blockedStart = await reqJson(`/api/exams/${createdExam.json.exam.id}/start`, {
     method: 'POST',

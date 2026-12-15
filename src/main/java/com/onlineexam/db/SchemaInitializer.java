@@ -122,6 +122,58 @@ public final class SchemaInitializer {
                     """);
             stmt.execute("CREATE INDEX IF NOT EXISTS idx_attempts_student_exam ON exam_attempts(student_id, exam_id);");
             stmt.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_usn ON users(usn COLLATE NOCASE) WHERE usn IS NOT NULL;");
+
+            stmt.execute("""
+                    CREATE TABLE IF NOT EXISTS arena_sessions (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        student_id INTEGER NOT NULL,
+                        game_id TEXT NOT NULL,
+                        difficulty TEXT NOT NULL CHECK (difficulty IN ('EASY', 'MEDIUM', 'HARD')),
+                        is_daily_challenge INTEGER NOT NULL DEFAULT 0,
+                        challenge_date TEXT,
+                        seed TEXT NOT NULL,
+                        started_at TEXT NOT NULL,
+                        expires_at TEXT NOT NULL,
+                        submitted_at TEXT,
+                        FOREIGN KEY (student_id) REFERENCES users(id) ON DELETE CASCADE
+                    );
+                    """);
+            stmt.execute("""
+                    CREATE TABLE IF NOT EXISTS arena_scores (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        session_id INTEGER NOT NULL UNIQUE,
+                        student_id INTEGER NOT NULL,
+                        game_id TEXT NOT NULL,
+                        difficulty TEXT NOT NULL CHECK (difficulty IN ('EASY', 'MEDIUM', 'HARD')),
+                        is_daily_challenge INTEGER NOT NULL DEFAULT 0,
+                        challenge_date TEXT,
+                        completed INTEGER NOT NULL DEFAULT 1,
+                        correct_count INTEGER NOT NULL DEFAULT 0,
+                        total_items INTEGER NOT NULL DEFAULT 0,
+                        mistakes INTEGER NOT NULL DEFAULT 0,
+                        time_taken_seconds INTEGER NOT NULL DEFAULT 0,
+                        score INTEGER NOT NULL DEFAULT 0,
+                        xp_earned INTEGER NOT NULL DEFAULT 0,
+                        details_json TEXT NOT NULL DEFAULT '{}',
+                        played_at TEXT NOT NULL,
+                        FOREIGN KEY (session_id) REFERENCES arena_sessions(id) ON DELETE CASCADE,
+                        FOREIGN KEY (student_id) REFERENCES users(id) ON DELETE CASCADE
+                    );
+                    """);
+            stmt.execute("""
+                    CREATE TABLE IF NOT EXISTS arena_profiles (
+                        student_id INTEGER PRIMARY KEY,
+                        total_xp INTEGER NOT NULL DEFAULT 0,
+                        current_streak INTEGER NOT NULL DEFAULT 0,
+                        longest_streak INTEGER NOT NULL DEFAULT 0,
+                        last_play_date TEXT,
+                        badges_json TEXT NOT NULL DEFAULT '[]',
+                        updated_at TEXT NOT NULL,
+                        FOREIGN KEY (student_id) REFERENCES users(id) ON DELETE CASCADE
+                    );
+                    """);
+            stmt.execute("CREATE INDEX IF NOT EXISTS idx_arena_scores_student ON arena_scores(student_id, played_at);");
+            stmt.execute("CREATE INDEX IF NOT EXISTS idx_arena_scores_game ON arena_scores(game_id, score);");
         }
     }
 

@@ -4,6 +4,7 @@ import com.onlineexam.model.Role;
 import com.onlineexam.model.User;
 import com.onlineexam.service.AuthService;
 import com.onlineexam.service.ExamService;
+import com.onlineexam.service.MindArenaService;
 import com.onlineexam.service.QuestionService;
 import com.onlineexam.service.ResultService;
 import com.onlineexam.service.SessionManager;
@@ -38,6 +39,7 @@ public class AdminDashboardFrame extends JFrame {
     private final ManageQuestionsPanel questionsPanel;
     private final ViewResultsPanel resultsPanel;
     private final ManageUsersPanel usersPanel;
+    private final AdminArenaPanel arenaPanel;
 
     public AdminDashboardFrame(User adminUser) {
         super("Online Examination System — " + adminUser.getDashboardTitle());
@@ -56,6 +58,7 @@ public class AdminDashboardFrame extends JFrame {
         ExamService examService = new ExamService();
         QuestionService questionService = new QuestionService();
         ResultService resultService = new ResultService();
+        MindArenaService arenaService = new MindArenaService();
 
         sidebar = new SidebarNavPanel(adminUser, "Administrator Console", this::navigateTo, this::handleLogout);
         sidebar.addNavItem("overview", "Dashboard Overview", AppIcons.Kind.DASHBOARD);
@@ -63,6 +66,7 @@ public class AdminDashboardFrame extends JFrame {
         sidebar.addNavItem("questions", "Question Bank", AppIcons.Kind.QUESTIONS);
         sidebar.addNavItem("users", "Student Management", AppIcons.Kind.STUDENTS);
         sidebar.addNavItem("results", "Result Management", AppIcons.Kind.RESULTS);
+        sidebar.addNavItem("arena", "Mind Arena Analytics", AppIcons.Kind.PLAY);
         sidebar.setActiveItem("overview");
         add(sidebar, BorderLayout.WEST);
 
@@ -107,12 +111,14 @@ public class AdminDashboardFrame extends JFrame {
         });
         resultsPanel = new ViewResultsPanel(resultService, examService);
         usersPanel = new ManageUsersPanel(authService, resultService, adminUser);
+        arenaPanel = new AdminArenaPanel(arenaService);
 
         contentPanel.add(overviewPanel, "overview");
         contentPanel.add(examsPanel, "exams");
         contentPanel.add(questionsPanel, "questions");
         contentPanel.add(resultsPanel, "results");
         contentPanel.add(usersPanel, "users");
+        contentPanel.add(arenaPanel, "arena");
 
         rightArea.add(contentPanel, BorderLayout.CENTER);
         add(rightArea, BorderLayout.CENTER);
@@ -127,6 +133,7 @@ public class AdminDashboardFrame extends JFrame {
             case "questions" -> questionsPanel.refreshExamsAndQuestions(null);
             case "results" -> resultsPanel.refreshData();
             case "users" -> usersPanel.refreshData();
+            case "arena" -> arenaPanel.refreshData();
         }
         cardLayout.show(contentPanel, key);
     }
@@ -152,6 +159,10 @@ public class AdminDashboardFrame extends JFrame {
             case "users" -> {
                 pageTitleLabel.setText("Student & User Management");
                 pageSubtitleLabel.setText("Search registered students, view student details, and manage accounts.");
+            }
+            case "arena" -> {
+                pageTitleLabel.setText("Mind Arena Analytics");
+                pageSubtitleLabel.setText("Monitor student engagement, game scores, and Mind Arena leaderboards.");
             }
         }
     }

@@ -424,3 +424,152 @@ test('resumable exam attempt, single-attempt duplicate guard, and CSV formula es
   const adminAfterLogout = await reqJson('/api/admin/overview', { cookie: adminCookie });
   assert.equal(adminAfterLogout.status, 401);
 });
+
+test('Mind Arena 10 games, Sudoku generator, anti-cheat scoring, leaderboard, and admin analytics', async () => {
+  const arena = require('../lib/arena');
+
+  // Verify 4x4 & 6x6 deterministic Sudoku generation & strict validation
+  const sdk4 = arena.generateSudokuPuzzle('test-seed-4', 4, 'MEDIUM');
+  assert.equal(sdk4.gridSize, 4);
+  assert.equal(arena.isValidCompletedSudoku(sdk4.solution, sdk4.puzzle).valid, true);
+  assert.equal(arena.isValidCompletedSudoku([[1, 1, 1, 1], [1, 1, 1, 1], [1, 1, 1, 1], [1, 1, 1, 1]], sdk4.puzzle).valid, false);
+
+  const sdk6 = arena.generateSudokuPuzzle('test-seed-6', 6, 'HARD');
+  assert.equal(sdk6.gridSize, 6);
+  assert.equal(arena.isValidCompletedSudoku(sdk6.solution, sdk6.puzzle).valid, true);
+
+  // Student & Admin login
+  const stuLogin = await reqJson('/api/auth/login', {
+    method: 'POST',
+    body: { identifier: 'alice', password: 'student123', expectedRole: 'STUDENT' }
+  });
+  assert.equal(stuLogin.status, 200);
+  const stuCookie = extractSessionCookie(stuLogin.setCookie);
+
+  const admLogin = await reqJson('/api/auth/login', {
+    method: 'POST',
+    body: {
+      identifier: 'trishulbyneravana123@gmail.com',
+      password: process.env.ADMIN_PRESET_PASSWORD || 'J@va4all0fyou',
+      expectedRole: 'ADMIN'
+    }
+  });
+  assert.equal(admLogin.status, 200);
+  const admCookie = extractSessionCookie(admLogin.setCookie);
+
+  // Role isolation checks
+  assert.equal((await reqJson('/api/arena/dashboard', { cookie: admCookie })).status, 403);
+  assert.equal((await reqJson('/api/admin/arena/overview', { cookie: stuCookie })).status, 403);
+
+  const dash1 = await reqJson('/api/arena/dashboard', { cookie: stuCookie });
+  assert.equal(dash1.status, 200);
+  assert.equal(dash1.json.games.length, 10);
+  assert.ok(dash1.json.dailyChallenge && dash1.json.dailyChallenge.gameId);
+
+  // Start & play every one of the 10 mini-games through live API
+  const gamesToRun = ['sudoku', 'sequence', 'memory', 'oddoneout', 'pattern', 'scramble', 'riddles', 'math', '2048', 'reaction'];
+  for (const gameId of gamesToRun) {
+    const startRes = await reqJson('/api/arena/session/start', {
+      method: 'POST',
+      cookie: stuCookie,
+      body: { gameId, difficulty: 'EASY', gridSize: gameId === 'sudoku' ? 4 : undefined }
+    });
+    assert.equal(startRes.status, 201, `Start failed for ${gameId}`);
+    const sid = startRes.json.session.id;
+
+    let subBody = { elapsedSeconds: 12 };
+    if (gameId === 'sudoku') {
+      // Solve using generated puzzle clues on test harness
+      const clues = startRes.json.challenge.puzzle;
+      const g = clues.map((r) => [...r]);
+      const ok = (r, c, n) => {
+        for (let k = 0; k < 4; k += 1) if (g[r][k] === n || g[k][c] === n) return false;
+        const br = Math.floor(r / 2) * 2; const bc = Math.floor(c / 2) * 2;
+        for (let dr = 0; dr < 2; dr += 1) for (let dc = 0; dc < 2; dc += 1) if (g[br + dr][bc + dc] === n) return false;
+        return true;
+      };
+      const solve = (pos) => {
+        if (pos === 16) return true;
+        const r = Math.floor(pos / 4); const c = pos % 4;
+        if (g[r][c] > 0) return solve(pos + 1);
+        for (let n = 1; n <= 4; n += 1) { if (ok(r, c, n)) { g[r][c] = n; if (solve(pos + 1)) return true; g[r][c] = 0; } }
+        return false;
+      };
+      solve(0);
+      subBody = { board: g, mistakes: 0, hintsUsed: 0, elapsedSeconds: 18 };
+    } else if (gameId === 'memory') {
+      subBody = { matchedPairs: 6, moves: 7, elapsedSeconds: 20 };
+    } else if (gameId === '2048') {
+      subBody = {
+        board: [[2, 4, 8, 16], [32, 64, 128, 256], [512, 4, 2, 0], [0, 0, 0, 0]],
+        gameScore: 2400,
+        movesCount: 60,
+        elapsedSeconds: 45
+      };
+    } else if (gameId === 'reaction') {
+      subBody = {
+        rounds: startRes.json.challenge.trials.map(() => ({ clicked: true, reactionMs: 260 })),
+        elapsedSeconds: 10
+      };
+    } else if (gameId === 'riddles') {
+      const check0 = await reqJson(`/api/arena/session/${sid}/check-item`, {
+        method: 'POST',
+        cookie: stuCookie,
+        body: { index: 0, answer: 'B' }
+      });
+      assert.equal(check0.status, 200);
+      assert.ok(typeof check0.json.explanation === 'string' && check0.json.explanation.length > 5);
+      subBody = { answers: ['B', 'B', 'C', 'B'], elapsedSeconds: 22 };
+    } else {
+      subBody = { answers: [], elapsedSeconds: 15 };
+    }
+
+    const subRes = await reqJson(`/api/arena/session/${sid}/submit`, {
+      method: 'POST',
+      cookie: stuCookie,
+      body: subBody
+    });
+    assert.equal(subRes.status, 201, `Submit failed for ${gameId}`);
+    assert.ok(typeof subRes.json.result.score === 'number');
+
+    // Replay / double submission must be blocked (400)
+    const dupRes = await reqJson(`/api/arena/session/${sid}/submit`, {
+      method: 'POST',
+      cookie: stuCookie,
+      body: subBody
+    });
+    assert.equal(dupRes.status, 400);
+  }
+
+  // Invalid / spoofed 2048 payload must be scored 0 (anti-cheat rejection)
+  const spoofStart = await reqJson('/api/arena/session/start', {
+    method: 'POST',
+    cookie: stuCookie,
+    body: { gameId: '2048', difficulty: 'HARD' }
+  });
+  const spoofSub = await reqJson(`/api/arena/session/${spoofStart.json.session.id}/submit`, {
+    method: 'POST',
+    cookie: stuCookie,
+    body: { board: [[999, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]], gameScore: 999999, movesCount: 1, elapsedSeconds: 1 }
+  });
+  assert.equal(spoofSub.status, 201);
+  assert.equal(spoofSub.json.result.score, 0);
+
+  // Verify student dashboard reflects real DB history, XP, streak, badges & leaderboard
+  const dash2 = await reqJson('/api/arena/dashboard', { cookie: stuCookie });
+  assert.equal(dash2.status, 200);
+  assert.ok(dash2.json.stats.gamesPlayed >= 11);
+  assert.ok(dash2.json.profile.totalXp > 0);
+  assert.ok(dash2.json.profile.currentStreak >= 1);
+  assert.ok(dash2.json.profile.earnedBadges.includes('sudoku_solver'));
+  assert.ok(dash2.json.profile.earnedBadges.includes('tile_512'));
+  assert.ok(dash2.json.leaderboard.some((r) => r.username === 'alice'));
+
+  // Verify Admin Arena Analytics returns live aggregated counts across all 10 games
+  const admArena = await reqJson('/api/admin/arena/overview', { cookie: admCookie });
+  assert.equal(admArena.status, 200);
+  assert.ok(admArena.json.summary.totalPlays >= 11);
+  assert.ok(admArena.json.summary.activePlayers >= 1);
+  assert.equal(admArena.json.gameStats.length, 10);
+  assert.ok(admArena.json.leaderboard.length >= 1);
+});

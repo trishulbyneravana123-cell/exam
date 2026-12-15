@@ -287,7 +287,8 @@ const ICONS = {
   award: '<circle cx="12" cy="8" r="7"/><polyline points="8.21 13.89 7 23 12 20 17 23 15.79 13.88"/>',
   check: '<polyline points="20 6 9 17 4 12"/>',
   flag: '<path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/>',
-  menu: '<line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/>'
+  menu: '<line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/>',
+  brain: '<path d="M9.5 2a3.5 3.5 0 0 0-3.2 4.9A3.5 3.5 0 0 0 4 10.2a3.5 3.5 0 0 0 1.4 2.8A3.5 3.5 0 0 0 7.5 19H9a3 3 0 0 0 3-3V4.5A2.5 2.5 0 0 0 9.5 2z"/><path d="M14.5 2a3.5 3.5 0 0 1 3.2 4.9A3.5 3.5 0 0 1 20 10.2a3.5 3.5 0 0 1-1.4 2.8A3.5 3.5 0 0 1 16.5 19H15a3 3 0 0 1-3-3V4.5A2.5 2.5 0 0 1 14.5 2z"/>'
 };
 
 function svgIcon(name, cls = 'icon') {
@@ -871,6 +872,7 @@ function resetCachedSessionData() {
     activeSubjectIdx: 0,
     activePassIdx: 0
   };
+  if (window.MindArena) window.MindArena.resetArenaCache();
 }
 
 async function handleLogout() {
@@ -955,6 +957,7 @@ function hasCachedAdminTabData(tab) {
   if (tab === 'questions') return state.adminExams.length > 0 && state.adminQuestionsExamId !== null;
   if (tab === 'users') return state.adminUsers.length > 0;
   if (tab === 'results') return state.adminResults.length > 0 && state.adminExams.length > 0;
+  if (tab === 'arena') return false;
   return false;
 }
 
@@ -969,6 +972,9 @@ async function switchAdminTab(tab) {
     else if (tab === 'questions') await loadAdminQuestions(state.adminQuestionsExamId);
     else if (tab === 'users') await loadAdminUsers();
     else if (tab === 'results') await loadAdminResults();
+    else if (tab === 'arena' && window.MindArena) {
+      await window.MindArena.loadAdminArena({ api, user: state.user, uiAlert });
+    }
   } catch (err) {
     uiAlert({ title: 'Unable to Load Section', message: err.message });
   } finally {
@@ -985,7 +991,8 @@ function renderAdminDashboard() {
     exams: ['Manage Examinations', 'Create, edit, publish, and organize online examinations.'],
     questions: ['Question Bank', 'Author and maintain multiple-choice questions for each exam.'],
     users: ['Student & User Management', 'Search registered students, view student details, and manage accounts.'],
-    results: ['Result Management', 'View all examination results, filter by student or exam, and export CSV.']
+    results: ['Result Management', 'View all examination results, filter by student or exam, and export CSV.'],
+    arena: ['Mind Arena Analytics', 'Monitor student brain-training participation, engagement, and XP leaderboards.']
   };
   const [title, subtitle] = headers[state.adminTab];
 
@@ -1014,6 +1021,7 @@ function renderAdminDashboard() {
           <button class="nav-item ${state.adminTab === 'questions' ? 'active' : ''}" data-tab="questions">${svgIcon('questions')} <span>Question Bank</span></button>
           <button class="nav-item ${state.adminTab === 'users' ? 'active' : ''}" data-tab="users">${svgIcon('users')} <span>Student Management</span></button>
           <button class="nav-item ${state.adminTab === 'results' ? 'active' : ''}" data-tab="results">${svgIcon('results')} <span>Result Management</span></button>
+          <button class="nav-item ${state.adminTab === 'arena' ? 'active' : ''}" data-tab="arena">${svgIcon('brain')} <span>Mind Arena Analytics</span></button>
         </nav>
         <div class="sidebar-user">
           <div class="user-chip">
@@ -1071,6 +1079,7 @@ function renderAdminDashboard() {
   else if (state.adminTab === 'questions') renderAdminQuestions(content);
   else if (state.adminTab === 'users') renderAdminUsers(content);
   else if (state.adminTab === 'results') renderAdminResults(content);
+  else if (state.adminTab === 'arena' && window.MindArena) window.MindArena.renderAdminArena(content, { api, user: state.user, uiAlert });
 }
 
 function renderAdminOverview(container) {
@@ -2376,6 +2385,7 @@ function hasCachedStudentTabData(tab) {
   if (tab === 'overview') return Boolean(state.studentOverview);
   if (tab === 'exams') return state.availableExams.length > 0;
   if (tab === 'results') return state.studentResults.length > 0;
+  if (tab === 'arena') return false;
   return true;
 }
 
@@ -2393,6 +2403,9 @@ async function switchStudentTab(tab) {
     if (tab === 'overview') await loadStudentOverview();
     else if (tab === 'exams') await loadAvailableExams();
     else if (tab === 'results') await loadStudentResults();
+    else if (tab === 'arena' && window.MindArena) {
+      await window.MindArena.loadStudentArena({ api, user: state.user, uiConfirm, uiAlert, showToast });
+    }
   } catch (err) {
     uiAlert({ title: 'Unable to Load Section', message: err.message });
   } finally {
@@ -2412,6 +2425,7 @@ function renderStudentDashboard() {
   const headers = {
     overview: ['Student Dashboard', 'View your examination progress and recent results.'],
     exams: ['Available Examinations', 'Select a published examination to begin your timed attempt.'],
+    arena: ['Mind Arena — Brain Training Zone', 'Train Your Brain. Challenge Your Limits.'],
     results: ['My Results', 'Review your scores and question-by-question answer breakdowns.'],
     profile: ['My Profile & Security', 'View your account information and update your password.']
   };
@@ -2439,6 +2453,7 @@ function renderStudentDashboard() {
         <nav class="sidebar-nav">
           <button class="nav-item ${state.studentTab === 'overview' ? 'active' : ''}" data-stab="overview">${svgIcon('dashboard')} <span>Dashboard</span></button>
           <button class="nav-item ${state.studentTab === 'exams' ? 'active' : ''}" data-stab="exams">${svgIcon('exams')} <span>Available Exams</span></button>
+          <button class="nav-item ${state.studentTab === 'arena' ? 'active' : ''}" data-stab="arena">${svgIcon('brain')} <span>Mind Arena</span></button>
           <button class="nav-item ${state.studentTab === 'results' ? 'active' : ''}" data-stab="results">${svgIcon('results')} <span>My Results</span></button>
           <button class="nav-item ${state.studentTab === 'profile' ? 'active' : ''}" data-stab="profile">${svgIcon('profile')} <span>My Profile</span></button>
         </nav>
@@ -2495,6 +2510,7 @@ function renderStudentDashboard() {
   }
   if (state.studentTab === 'overview') renderStudentOverview(content);
   else if (state.studentTab === 'exams') renderAvailableExams(content);
+  else if (state.studentTab === 'arena' && window.MindArena) window.MindArena.renderStudentArena(content, { api, user: state.user, uiConfirm, uiAlert, showToast });
   else if (state.studentTab === 'results') renderStudentResults(content);
   else if (state.studentTab === 'profile') renderStudentProfile(content);
 }
@@ -2552,6 +2568,7 @@ function renderStudentOverview(container) {
       </div>
       <div class="cta-actions">
         <button class="btn btn-accent" id="cta-exams">${svgIcon('exams')} <span>Available Exams</span></button>
+        <button class="btn btn-soft" id="cta-arena">${svgIcon('brain')} <span>Mind Arena</span></button>
         <button class="btn btn-soft" id="cta-results">${svgIcon('results')} <span>Previous Results</span></button>
         <button class="btn btn-outline" id="cta-profile">${svgIcon('profile')} <span>My Profile</span></button>
       </div>
@@ -2731,6 +2748,7 @@ function renderStudentOverview(container) {
   }
 
   document.getElementById('cta-exams').onclick = () => switchStudentTab('exams');
+  document.getElementById('cta-arena').onclick = () => switchStudentTab('arena');
   document.getElementById('cta-results').onclick = () => switchStudentTab('results');
   document.getElementById('cta-profile').onclick = () => switchStudentTab('profile');
   document.getElementById('ov-browse-open').onclick = () => switchStudentTab('exams');

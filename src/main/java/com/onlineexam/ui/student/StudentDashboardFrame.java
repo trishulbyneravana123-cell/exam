@@ -4,6 +4,7 @@ import com.onlineexam.model.Role;
 import com.onlineexam.model.User;
 import com.onlineexam.service.AuthService;
 import com.onlineexam.service.ExamService;
+import com.onlineexam.service.MindArenaService;
 import com.onlineexam.service.QuestionService;
 import com.onlineexam.service.ResultService;
 import com.onlineexam.service.SessionManager;
@@ -37,6 +38,7 @@ public class StudentDashboardFrame extends JFrame {
     private final SidebarNavPanel sidebar;
     private final StudentOverviewPanel overviewPanel;
     private final AvailableExamsPanel examsPanel;
+    private final MindArenaPanel mindArenaPanel;
     private final StudentResultsPanel resultsPanel;
     private final StudentProfilePanel profilePanel;
 
@@ -64,10 +66,12 @@ public class StudentDashboardFrame extends JFrame {
         ExamService examService = new ExamService();
         QuestionService questionService = new QuestionService();
         ResultService resultService = new ResultService();
+        MindArenaService arenaService = new MindArenaService();
 
         sidebar = new SidebarNavPanel(student, "Student Portal", this::navigateTo, this::handleLogout);
         sidebar.addNavItem("overview", "Dashboard", AppIcons.Kind.DASHBOARD);
         sidebar.addNavItem("exams", "Available Exams", AppIcons.Kind.EXAMS);
+        sidebar.addNavItem("arena", "Mind Arena", AppIcons.Kind.PLAY);
         sidebar.addNavItem("results", "My Results", AppIcons.Kind.RESULTS);
         sidebar.addNavItem("profile", "My Profile", AppIcons.Kind.PROFILE);
         sidebar.setActiveItem("overview");
@@ -105,11 +109,13 @@ public class StudentDashboardFrame extends JFrame {
 
         overviewPanel = new StudentOverviewPanel(student, resultService, this::navigateTo);
         examsPanel = new AvailableExamsPanel(student, examService, questionService, resultService, this::refreshAll);
+        mindArenaPanel = new MindArenaPanel(student, arenaService);
         resultsPanel = new StudentResultsPanel(student, resultService);
         profilePanel = new StudentProfilePanel(student, authService, this::handleProfileUpdated);
 
         contentPanel.add(overviewPanel, "overview");
         contentPanel.add(examsPanel, "exams");
+        contentPanel.add(mindArenaPanel, "arena");
         contentPanel.add(resultsPanel, "results");
         contentPanel.add(profilePanel, "profile");
 
@@ -141,6 +147,11 @@ public class StudentDashboardFrame extends JFrame {
                 pageTitleLabel.setText("Available Examinations");
                 pageSubtitleLabel.setText("Select a published examination to begin your timed attempt.");
                 examsPanel.refreshData();
+            }
+            case "arena" -> {
+                pageTitleLabel.setText("Mind Arena — Brain Training Zone");
+                pageSubtitleLabel.setText("Train Your Brain. Challenge Your Limits.");
+                mindArenaPanel.refreshData();
             }
             case "results" -> {
                 pageTitleLabel.setText("My Results");

@@ -10,6 +10,7 @@ import com.onlineexam.model.StudentUser;
 import com.onlineexam.model.User;
 import com.onlineexam.service.AuthService;
 import com.onlineexam.service.ExamService;
+import com.onlineexam.service.MindArenaService;
 import com.onlineexam.service.PasswordHasher;
 import com.onlineexam.service.QuestionService;
 import com.onlineexam.service.ResultService;
@@ -588,5 +589,42 @@ class OnlineExamSystemTest {
         List<StudentAnswer> stored = resultService.getAnswersForResult(saved.getId());
         StudentAnswer q2Ans = stored.stream().filter(a -> a.getQuestionId() == q2.getId()).findFirst().orElseThrow();
         assertNull(q2Ans.getSelectedOption());
+    }
+
+    @Test
+    void mindArenaGeneratesValidSudokusPersistsScoresAndEnforcesAntiCheat() throws Exception {
+        User admin = authService.login("trishulbyneravana123@gmail.com", "J@va4all0fyou");
+        User student = authService.login("alice", "student123");
+        MindArenaService arena = new MindArenaService();
+
+        // 4x4 & 6x6 Sudoku generation + validation
+        MindArenaService.SudokuPuzzle p4 = arena.generateSudoku(4, "MEDIUM", 42L);
+        assertEquals(4, p4.gridSize());
+        assertTrue(arena.validateCompletedSudoku(p4.solution(), p4.puzzle()));
+        int[][] broken4 = new int[4][4];
+        assertFalse(arena.validateCompletedSudoku(broken4, p4.puzzle()));
+
+        MindArenaService.SudokuPuzzle p6 = arena.generateSudoku(6, "HARD", 99L);
+        assertEquals(6, p6.gridSize());
+        assertTrue(arena.validateCompletedSudoku(p6.solution(), p6.puzzle()));
+
+        // Anti-guess gate: < 25% accuracy and incomplete returns 0 score
+        assertEquals(0, arena.calculateValidatedScore(1, 10, 8, 20, "EASY", false));
+
+        // Admin cannot record student attempts
+        assertThrows(SecurityException.class, () ->
+                arena.recordValidatedAttempt(admin, "sudoku", "EASY", false, true, 6, 6, 0, 25));
+
+        // Persist valid run and verify student + admin queries
+        var saved = arena.recordValidatedAttempt(student, "sudoku", "MEDIUM", true, true,
+                p4.blankCount(), p4.blankCount(), 0, 18);
+        assertTrue(saved.getScore() > 0);
+        assertTrue(saved.getXpEarned() > 0);
+
+        Map<String, Integer> stuStats = arena.getStudentSummary(student.getId());
+        assertTrue(stuStats.get("gamesPlayed") >= 1);
+        assertTrue(stuStats.get("currentStreak") >= 1);
+        assertFalse(arena.getLeaderboard().isEmpty());
+        assertTrue((int) arena.getAdminSummary().get("totalPlays") >= 1);
     }
 }

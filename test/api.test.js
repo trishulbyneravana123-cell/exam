@@ -332,6 +332,7 @@ test('resumable exam attempt, single-attempt duplicate guard, and CSV formula es
   const sOpen = await reqJson(`/api/exams/${createdExam.json.exam.id}/start`, { method: 'POST', cookie: stuCookie });
   assert.equal(sOpen.status, 200);
   const qA = sOpen.json.questions[0].id;
+  const qB = sOpen.json.questions[1].id;
   await reqJson(`/api/exams/${createdExam.json.exam.id}/progress`, {
     method: 'PUT',
     cookie: stuCookie,
@@ -370,4 +371,56 @@ test('resumable exam attempt, single-attempt duplicate guard, and CSV formula es
   const filteredCsv = await reqJson(`/api/admin/results/csv?examId=${singleAttemptExam.id}`, { cookie: adminCookie });
   assert.equal(filteredCsv.status, 200);
   assert.ok(filteredCsv.text.includes(singleAttemptExam.title));
+
+  // Role isolation & missing resource 404 checks
+  const forbiddenAdmin = await reqJson('/api/admin/exams', { cookie: stuCookie });
+  assert.equal(forbiddenAdmin.status, 403);
+  const unauthAdmin = await reqJson('/api/admin/exams');
+  assert.equal(unauthAdmin.status, 401);
+  const missingExamQ = await reqJson('/api/admin/exams/999999/questions', { cookie: adminCookie });
+  assert.equal(missingExamQ.status, 404);
+  const missingUserPass = await reqJson('/api/admin/users/999999/password', {
+    method: 'PUT',
+    cookie: adminCookie,
+    body: { newPassword: 'validPass1', confirmPassword: 'validPass1' }
+  });
+  assert.equal(missingUserPass.status, 404);
+
+  // Auto-unpublish safety when lowering question marks causes passingMarks > totalMarks
+  await reqJson(`/api/admin/questions/${qA}`, {
+    method: 'PUT',
+    cookie: adminCookie,
+    body: {
+      questionText: 'What does HTTP status code 201 indicate?',
+      optionA: 'Accepted',
+      optionB: 'Created',
+      optionC: 'No Content',
+      optionD: 'Conflict',
+      correctOption: 'B',
+      marks: 1,
+      explanation: '201 Created confirms a new resource was created.'
+    }
+  });
+  const lowerQ = await reqJson(`/api/admin/questions/${qB}`, {
+    method: 'PUT',
+    cookie: adminCookie,
+    body: {
+      questionText: 'Which SQL constraint prevents duplicate values?',
+      optionA: 'DEFAULT',
+      optionB: 'CHECK',
+      optionC: 'UNIQUE',
+      optionD: 'NOT NULL',
+      correctOption: 'C',
+      marks: 1,
+      explanation: 'UNIQUE enforces column uniqueness.'
+    }
+  });
+  assert.equal(lowerQ.status, 200);
+  assert.equal(lowerQ.json.unpublishedDueToMarks, true);
+
+  // Admin logout revokes session
+  const adminLogout = await reqJson('/api/auth/logout', { method: 'POST', cookie: adminCookie });
+  assert.equal(adminLogout.status, 200);
+  const adminAfterLogout = await reqJson('/api/admin/overview', { cookie: adminCookie });
+  assert.equal(adminAfterLogout.status, 401);
 });

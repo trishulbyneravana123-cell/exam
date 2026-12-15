@@ -780,6 +780,12 @@ function bindRegisterEvents() {
   document.getElementById('register-form').onsubmit = async (e) => {
     e.preventDefault();
     state.authError = '';
+    const submitBtn = e.target.querySelector('button[type="submit"]');
+    const originalText = submitBtn ? submitBtn.textContent : 'Create Student Account';
+    if (submitBtn) {
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Creating account...';
+    }
     try {
       const payload = {
         fullName: document.getElementById('reg-name').value,
@@ -798,6 +804,11 @@ function bindRegisterEvents() {
     } catch (err) {
       state.authError = err.message;
       renderAuth();
+    } finally {
+      if (submitBtn && submitBtn.isConnected) {
+        submitBtn.disabled = false;
+        submitBtn.textContent = originalText;
+      }
     }
   };
 }
@@ -827,13 +838,39 @@ function resetCachedSessionData() {
   state.adminExams = [];
   state.adminQuestionsExamId = null;
   state.adminQuestions = [];
+  state.adminQuestionSearch = '';
+  state.adminQuestionPage = 1;
   state.adminUsers = [];
+  state.adminUserRoleFilter = 'STUDENT';
+  state.adminUserSearch = '';
   state.adminResults = [];
+  state.adminResultExamFilter = 'ALL';
+  state.adminResultSearch = '';
   state.studentOverview = null;
   state.availableExams = [];
+  state.studentExamSearch = '';
+  state.studentExamSubject = 'ALL';
+  state.studentExamSchedule = 'ALL';
   state.studentResults = [];
+  state.studentResultSearch = '';
+  state.studentResultStatus = 'ALL';
   state.adminTabLoading = false;
   state.studentTabLoading = false;
+  state.adminAnalyticsUI = {
+    studentMetric: 'avg',
+    subjectMetric: 'avg',
+    passMode: 'outcome',
+    activeStudentIdx: 0,
+    activeExamIdx: 0,
+    activeSubjectIdx: 0,
+    activePassIdx: 0
+  };
+  state.studentAnalyticsUI = {
+    historyMode: 'trend',
+    activeHistoryIdx: -1,
+    activeSubjectIdx: 0,
+    activePassIdx: 0
+  };
 }
 
 async function handleLogout() {
@@ -845,7 +882,11 @@ async function handleLogout() {
       danger: true
     });
     if (!ok) return;
-    await submitActiveExam(true, { suppressBreakdown: true });
+    try {
+      await submitActiveExam(true, { suppressBreakdown: true });
+    } catch {
+      // Proceed with session logout even if background auto-submit errored
+    }
   } else {
     const ok = await uiConfirm({
       title: 'Log Out',
@@ -881,18 +922,14 @@ async function loadAdminExams() {
 }
 
 async function loadAdminQuestions(examId) {
-  if (state.adminExams.length === 0) {
-    await loadAdminExams();
-  }
-  if (!examId && state.adminExams.length > 0) {
-    examId = state.adminQuestionsExamId || state.adminExams[0].id;
-  }
-  state.adminQuestionsExamId = examId || null;
-  if (examId) {
-    const [, qData] = await Promise.all([
-      loadAdminExams(),
-      api(`/api/admin/exams/${examId}/questions`)
-    ]);
+  await loadAdminExams();
+  const targetExists = examId && state.adminExams.some((e) => e.id === Number(examId));
+  const resolvedId = targetExists
+    ? Number(examId)
+    : (state.adminExams.length > 0 ? state.adminExams[0].id : null);
+  state.adminQuestionsExamId = resolvedId;
+  if (resolvedId) {
+    const qData = await api(`/api/admin/exams/${resolvedId}/questions`);
     state.adminQuestions = qData.questions;
   } else {
     state.adminQuestions = [];
@@ -932,6 +969,8 @@ async function switchAdminTab(tab) {
     else if (tab === 'questions') await loadAdminQuestions(state.adminQuestionsExamId);
     else if (tab === 'users') await loadAdminUsers();
     else if (tab === 'results') await loadAdminResults();
+  } catch (err) {
+    uiAlert({ title: 'Unable to Load Section', message: err.message });
   } finally {
     if (state.user && state.user.role === 'ADMIN' && state.adminTab === tab) {
       state.adminTabLoading = false;
@@ -1435,6 +1474,7 @@ function renderAdminExams(container) {
   });
   container.querySelectorAll('[data-del]').forEach((b) => {
     b.onclick = async () => {
+      const delId = Number(b.dataset.del);
       const ok = await uiConfirm({
         title: 'Delete Examination',
         message: 'Delete this examination and all its questions/results? This cannot be undone.',
@@ -1442,10 +1482,19 @@ function renderAdminExams(container) {
         danger: true
       });
       if (!ok) return;
-      await api(`/api/admin/exams/${b.dataset.del}`, { method: 'DELETE' });
-      showToast('Exam deleted.');
-      await loadAdminExams();
-      renderAdminDashboard();
+      try {
+        await api(`/api/admin/exams/${delId}`, { method: 'DELETE' });
+        if (state.adminQuestionsExamId === delId) {
+          state.adminQuestionsExamId = null;
+          state.adminQuestions = [];
+        }
+        state.adminOverview = null;
+        showToast('Exam deleted.');
+        await loadAdminExams();
+        renderAdminDashboard();
+      } catch (err) {
+        uiAlert({ title: 'Delete Failed', message: err.message });
+      }
     };
   });
 }
@@ -1474,6 +1523,10 @@ function openExamEditorModal(exam) {
   );
   document.getElementById('ex-cancel').onclick = closeModal;
   document.getElementById('ex-save').onclick = async () => {
+    const saveBtn = document.getElementById('ex-save');
+    const orig = saveBtn.textContent;
+    saveBtn.disabled = true;
+    saveBtn.textContent = 'Saving...';
     try {
       const startVal = document.getElementById('ex-start').value;
       const endVal = document.getElementById('ex-end').value;
@@ -1493,12 +1546,18 @@ function openExamEditorModal(exam) {
       } else {
         await api('/api/admin/exams', { method: 'POST', body: payload });
       }
+      state.adminOverview = null;
       closeModal();
       showToast(isEdit ? 'Exam updated.' : 'Exam saved as Draft. Add questions next.');
       await loadAdminExams();
       renderAdminDashboard();
     } catch (err) {
       document.getElementById('exam-modal-err').innerHTML = `<div class="alert alert-error">${esc(err.message)}</div>`;
+    } finally {
+      if (saveBtn && saveBtn.isConnected) {
+        saveBtn.disabled = false;
+        saveBtn.textContent = orig;
+      }
     }
   };
 }
@@ -1533,6 +1592,10 @@ function openManageMarksModal(exam) {
   }
   document.getElementById('mm-cancel').onclick = closeModal;
   document.getElementById('mm-save').onclick = async () => {
+    const saveBtn = document.getElementById('mm-save');
+    const orig = saveBtn.textContent;
+    saveBtn.disabled = true;
+    saveBtn.textContent = 'Saving...';
     try {
       const body = {
         durationMinutes: document.getElementById('mm-dur').value,
@@ -1548,6 +1611,11 @@ function openManageMarksModal(exam) {
       renderAdminDashboard();
     } catch (err) {
       document.getElementById('mm-err').innerHTML = `<div class="alert alert-error">${esc(err.message)}</div>`;
+    } finally {
+      if (saveBtn && saveBtn.isConnected) {
+        saveBtn.disabled = false;
+        saveBtn.textContent = orig;
+      }
     }
   };
 }
@@ -1797,10 +1865,15 @@ function renderAdminQuestions(container) {
         danger: true
       });
       if (!ok) return;
-      await api(`/api/admin/questions/${b.dataset.qdel}`, { method: 'DELETE' });
-      showToast('Question deleted.');
-      await loadAdminQuestions(state.adminQuestionsExamId);
-      renderAdminDashboard();
+      try {
+        await api(`/api/admin/questions/${b.dataset.qdel}`, { method: 'DELETE' });
+        state.adminOverview = null;
+        showToast('Question deleted.');
+        await loadAdminQuestions(state.adminQuestionsExamId);
+        renderAdminDashboard();
+      } catch (err) {
+        uiAlert({ title: 'Delete Failed', message: err.message });
+      }
     };
   });
 }
@@ -1833,19 +1906,34 @@ function openBulkImportModal(exam) {
   document.getElementById('bulk-cancel').onclick = closeModal;
   document.getElementById('bulk-import').onclick = async () => {
     const errEl = document.getElementById('bulk-err');
+    const impBtn = document.getElementById('bulk-import');
+    const orig = impBtn.textContent;
     errEl.innerHTML = '';
+    impBtn.disabled = true;
+    impBtn.textContent = 'Importing...';
     try {
-      const parsed = JSON.parse(document.getElementById('bulk-json').value);
+      let parsed;
+      try {
+        parsed = JSON.parse(document.getElementById('bulk-json').value);
+      } catch {
+        throw new Error('Invalid JSON format: please verify brackets, quotes, and commas.');
+      }
       const data = await api(`/api/admin/exams/${exam.id}/questions/bulk`, {
         method: 'POST',
         body: { questions: parsed }
       });
+      state.adminOverview = null;
       closeModal();
       showToast(`Imported ${data.importedCount} question(s).`);
       await loadAdminQuestions(exam.id);
       renderAdminDashboard();
     } catch (err) {
       errEl.innerHTML = `<div class="alert alert-error">${esc(err.message)}</div>`;
+    } finally {
+      if (impBtn && impBtn.isConnected) {
+        impBtn.disabled = false;
+        impBtn.textContent = orig;
+      }
     }
   };
 }
@@ -1879,6 +1967,10 @@ function openQuestionModal(q) {
   );
   document.getElementById('q-cancel').onclick = closeModal;
   document.getElementById('q-save').onclick = async () => {
+    const qSaveBtn = document.getElementById('q-save');
+    const orig = qSaveBtn.textContent;
+    qSaveBtn.disabled = true;
+    qSaveBtn.textContent = 'Saving...';
     try {
       const payload = {
         questionText: document.getElementById('q-text').value,
@@ -1890,17 +1982,26 @@ function openQuestionModal(q) {
         marks: document.getElementById('q-marks').value,
         explanation: document.getElementById('q-exp').value
       };
+      let resData = {};
       if (isEdit) {
-        await api(`/api/admin/questions/${q.id}`, { method: 'PUT', body: payload });
+        resData = await api(`/api/admin/questions/${q.id}`, { method: 'PUT', body: payload });
       } else {
         await api(`/api/admin/exams/${state.adminQuestionsExamId}/questions`, { method: 'POST', body: payload });
       }
+      state.adminOverview = null;
       closeModal();
-      showToast(isEdit ? 'Question updated.' : 'Question added.');
+      showToast(resData.unpublishedDueToMarks
+        ? 'Question updated. Exam moved to Draft because passing marks exceed new total marks.'
+        : (isEdit ? 'Question updated.' : 'Question added.'));
       await loadAdminQuestions(state.adminQuestionsExamId);
       renderAdminDashboard();
     } catch (err) {
       document.getElementById('q-modal-err').innerHTML = `<div class="alert alert-error">${esc(err.message)}</div>`;
+    } finally {
+      if (qSaveBtn && qSaveBtn.isConnected) {
+        qSaveBtn.disabled = false;
+        qSaveBtn.textContent = orig;
+      }
     }
   };
 }
@@ -2024,6 +2125,10 @@ function openAddUserModal() {
   );
   document.getElementById('au-cancel').onclick = closeModal;
   document.getElementById('au-save').onclick = async () => {
+    const btn = document.getElementById('au-save');
+    const orig = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = 'Creating...';
     try {
       await api('/api/admin/users', {
         method: 'POST',
@@ -2037,12 +2142,18 @@ function openAddUserModal() {
           confirmPassword: document.getElementById('au-confirm').value
         }
       });
+      state.adminOverview = null;
       closeModal();
       showToast('User created.');
       await loadAdminUsers();
       renderAdminDashboard();
     } catch (err) {
       document.getElementById('add-usr-err').innerHTML = `<div class="alert alert-error">${esc(err.message)}</div>`;
+    } finally {
+      if (btn && btn.isConnected) {
+        btn.disabled = false;
+        btn.textContent = orig;
+      }
     }
   };
 }
@@ -2059,6 +2170,10 @@ function openResetPasswordModal(u) {
   );
   document.getElementById('rp-cancel').onclick = closeModal;
   document.getElementById('rp-save').onclick = async () => {
+    const btn = document.getElementById('rp-save');
+    const orig = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = 'Updating...';
     try {
       await api(`/api/admin/users/${u.id}/password`, {
         method: 'PUT',
@@ -2071,65 +2186,74 @@ function openResetPasswordModal(u) {
       showToast(`Password updated for ${u.username}.`);
     } catch (err) {
       document.getElementById('rp-err').innerHTML = `<div class="alert alert-error">${esc(err.message)}</div>`;
+    } finally {
+      if (btn && btn.isConnected) {
+        btn.disabled = false;
+        btn.textContent = orig;
+      }
     }
   };
 }
 
 async function openStudentDetailsModal(userId) {
-  const { user, results } = await api(`/api/admin/users/${userId}/details`);
-  const totalAttempts = results.length;
-  const passedCount = results.filter((r) => r.passed).length;
-  const avgPct = totalAttempts ? results.reduce((s, r) => s + r.percentage, 0) / totalAttempts : 0;
-  const bestPct = totalAttempts ? Math.max(...results.map((r) => r.percentage)) : 0;
+  try {
+    const { user, results } = await api(`/api/admin/users/${userId}/details`);
+    const totalAttempts = results.length;
+    const passedCount = results.filter((r) => r.passed).length;
+    const avgPct = totalAttempts ? results.reduce((s, r) => s + r.percentage, 0) / totalAttempts : 0;
+    const bestPct = totalAttempts ? Math.max(...results.map((r) => r.percentage)) : 0;
 
-  openModal(
-    `Student Details — ${user.fullName}`,
-    `
-      <div class="cta-banner" style="margin-bottom:14px;">
-        <div>
-          <h2>${esc(user.fullName)}</h2>
-          <p>USN: ${esc(user.usn || 'N/A')} &nbsp;•&nbsp; Username: ${esc(user.username)} &nbsp;•&nbsp; Email: ${esc(user.email)}</p>
+    openModal(
+      `Student Details — ${user.fullName}`,
+      `
+        <div class="cta-banner" style="margin-bottom:14px;">
+          <div>
+            <h2>${esc(user.fullName)}</h2>
+            <p>USN: ${esc(user.usn || 'N/A')} &nbsp;•&nbsp; Username: ${esc(user.username)} &nbsp;•&nbsp; Email: ${esc(user.email)}</p>
+          </div>
+          <div class="toolbar-group">
+            <span class="badge badge-info">${esc(user.role)}</span>
+            <span class="badge ${user.active ? 'badge-success' : 'badge-danger'}">${user.active ? 'ACTIVE' : 'DISABLED'}</span>
+          </div>
         </div>
-        <div class="toolbar-group">
-          <span class="badge badge-info">${esc(user.role)}</span>
-          <span class="badge ${user.active ? 'badge-success' : 'badge-danger'}">${user.active ? 'ACTIVE' : 'DISABLED'}</span>
+        <div class="kpi-grid" style="margin-bottom:14px;">
+          <div class="stat-card"><span class="stat-label">Total Attempts</span><span class="stat-value">${totalAttempts}</span></div>
+          <div class="stat-card"><span class="stat-label">Exams Passed</span><span class="stat-value">${passedCount}</span></div>
+          <div class="stat-card"><span class="stat-label">Average Score</span><span class="stat-value">${avgPct.toFixed(1)}%</span></div>
+          <div class="stat-card"><span class="stat-label">Best Score</span><span class="stat-value">${bestPct.toFixed(1)}%</span></div>
         </div>
-      </div>
-      <div class="kpi-grid" style="margin-bottom:14px;">
-        <div class="stat-card"><span class="stat-label">Total Attempts</span><span class="stat-value">${totalAttempts}</span></div>
-        <div class="stat-card"><span class="stat-label">Exams Passed</span><span class="stat-value">${passedCount}</span></div>
-        <div class="stat-card"><span class="stat-label">Average Score</span><span class="stat-value">${avgPct.toFixed(1)}%</span></div>
-        <div class="stat-card"><span class="stat-label">Best Score</span><span class="stat-value">${bestPct.toFixed(1)}%</span></div>
-      </div>
-      <div class="card" style="margin-bottom:14px;">
-        <h4 class="card-title" style="margin-bottom:8px;">Student Score Progression</h4>
-        ${renderScoreTrendChart(results, 'This student has not completed any examinations yet.')}
-      </div>
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th>Exam</th><th>Score</th><th>Percentage</th><th>Status</th><th>Time</th><th>Action</th></tr></thead>
-          <tbody>
-            ${results.length === 0 ? '<tr><td colspan="6">No exam attempts yet.</td></tr>' : results.map((r) => `
-              <tr>
-                <td>${esc(r.examTitle)}</td>
-                <td>${r.score} / ${r.totalMarks}</td>
-                <td>${Number(r.percentage).toFixed(1)}%</td>
-                <td><span class="badge ${r.passed ? 'badge-success' : 'badge-danger'}">${r.passed ? 'PASSED' : 'FAILED'}</span></td>
-                <td>${fmtTime(r.timeTakenSeconds)}</td>
-                <td><button class="btn btn-soft btn-sm" data-sd-breakdown="${r.id}">Breakdown</button></td>
-              </tr>
-            `).join('')}
-          </tbody>
-        </table>
-      </div>
-    `,
-    `<button class="btn btn-primary" id="sd-close">Close</button>`,
-    true
-  );
-  document.getElementById('sd-close').onclick = closeModal;
-  document.querySelectorAll('[data-sd-breakdown]').forEach((b) => {
-    b.onclick = () => openResultBreakdownModal(Number(b.dataset.sdBreakdown));
-  });
+        <div class="card" style="margin-bottom:14px;">
+          <h4 class="card-title" style="margin-bottom:8px;">Student Score Progression</h4>
+          ${renderScoreTrendChart(results, 'This student has not completed any examinations yet.')}
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Exam</th><th>Score</th><th>Percentage</th><th>Status</th><th>Time</th><th>Action</th></tr></thead>
+            <tbody>
+              ${results.length === 0 ? '<tr><td colspan="6">No exam attempts yet.</td></tr>' : results.map((r) => `
+                <tr>
+                  <td>${esc(r.examTitle)}</td>
+                  <td>${r.score} / ${r.totalMarks}</td>
+                  <td>${Number(r.percentage).toFixed(1)}%</td>
+                  <td><span class="badge ${r.passed ? 'badge-success' : 'badge-danger'}">${r.passed ? 'PASSED' : 'FAILED'}</span></td>
+                  <td>${fmtTime(r.timeTakenSeconds)}</td>
+                  <td><button class="btn btn-soft btn-sm" data-sd-breakdown="${r.id}">Breakdown</button></td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      `,
+      `<button class="btn btn-primary" id="sd-close">Close</button>`,
+      true
+    );
+    document.getElementById('sd-close').onclick = closeModal;
+    document.querySelectorAll('[data-sd-breakdown]').forEach((b) => {
+      b.onclick = () => openResultBreakdownModal(Number(b.dataset.sdBreakdown));
+    });
+  } catch (err) {
+    uiAlert({ title: 'Unable to Load Student Details', message: err.message });
+  }
 }
 
 function renderAdminResults(container) {
@@ -2269,6 +2393,8 @@ async function switchStudentTab(tab) {
     if (tab === 'overview') await loadStudentOverview();
     else if (tab === 'exams') await loadAvailableExams();
     else if (tab === 'results') await loadStudentResults();
+  } catch (err) {
+    uiAlert({ title: 'Unable to Load Section', message: err.message });
   } finally {
     if (state.user && state.user.role === 'STUDENT' && state.studentTab === tab && !state.examSession) {
       state.studentTabLoading = false;
@@ -2502,7 +2628,7 @@ function renderStudentOverview(container) {
                 <tr>
                   <td><strong>${esc(ex.title)}</strong></td>
                   <td><span class="meta-chip">${esc(ex.subject)}</span></td>
-                  <td>${esc(fmtDate(ex.startsAt))}</td>
+                  <td>${esc(fmtLocalWindow(ex.startsAt))}</td>
                   <td><span class="badge badge-warning tabular-nums" data-countdown-iso="${esc(ex.startsAt)}">Starts soon</span></td>
                   <td>${ex.durationMinutes} min</td>
                   <td>${ex.totalMarks} (Pass: ${ex.passingMarks})</td>
@@ -3389,41 +3515,45 @@ function renderStudentProfile(container) {
 }
 
 async function openResultBreakdownModal(resultId) {
-  const { result, answers } = await api(`/api/results/${resultId}/answers`);
-  openModal(
-    `Result Breakdown — ${result.examTitle}`,
-    `
-      <div class="cta-banner" style="margin-bottom:14px;">
-        <div>
-          <h2>${esc(result.examTitle)}</h2>
-          <p>${esc(result.studentName)}${result.studentUsn ? ` • USN: ${esc(result.studentUsn)}` : ''} • Score: ${result.score}/${result.totalMarks} (${Number(result.percentage).toFixed(1)}%)</p>
-        </div>
-        <span class="badge ${result.passed ? 'badge-success' : 'badge-danger'}">${result.passed ? 'PASSED' : 'FAILED'}</span>
-      </div>
-      ${answers.map((a, idx) => {
-        const q = a.question;
-        const badgeCls = a.correct ? 'badge-success' : (a.selectedOption ? 'badge-danger' : 'badge-warning');
-        const badgeTxt = a.correct ? 'CORRECT' : (a.selectedOption ? 'WRONG' : 'UNANSWERED');
-        return `
-          <div class="breakdown-item">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-              <strong>Q${idx + 1}. ${esc(q.questionText)}</strong>
-              <span class="badge ${badgeCls}">${badgeTxt} (${q.marks}m)</span>
-            </div>
-            <div style="font-size:12.5px;color:var(--text-secondary);">
-              Your Answer: <strong>${esc(a.selectedOption ? `${a.selectedOption}. ${q['option' + a.selectedOption]}` : 'Not Answered')}</strong><br/>
-              Correct Answer: <strong style="color:var(--success-text);">${esc(q.correctOption)}. ${esc(q['option' + q.correctOption])}</strong>
-              ${q.explanation ? `<div style="margin-top:6px;color:var(--navy-primary);"><em>Explanation: ${esc(q.explanation)}</em></div>` : ''}
-            </div>
+  try {
+    const { result, answers } = await api(`/api/results/${resultId}/answers`);
+    openModal(
+      `Result Breakdown — ${result.examTitle}`,
+      `
+        <div class="cta-banner" style="margin-bottom:14px;">
+          <div>
+            <h2>${esc(result.examTitle)}</h2>
+            <p>${esc(result.studentName)}${result.studentUsn ? ` • USN: ${esc(result.studentUsn)}` : ''} • Score: ${result.score}/${result.totalMarks} (${Number(result.percentage).toFixed(1)}%)</p>
           </div>
-        `;
-      }).join('')}
-    `,
-    `<button class="btn btn-soft" id="bd-print">Print Summary</button><button class="btn btn-primary" id="bd-close">Close</button>`,
-    true
-  );
-  document.getElementById('bd-print').onclick = () => window.print();
-  document.getElementById('bd-close').onclick = closeModal;
+          <span class="badge ${result.passed ? 'badge-success' : 'badge-danger'}">${result.passed ? 'PASSED' : 'FAILED'}</span>
+        </div>
+        ${answers.map((a, idx) => {
+          const q = a.question;
+          const badgeCls = a.correct ? 'badge-success' : (a.selectedOption ? 'badge-danger' : 'badge-warning');
+          const badgeTxt = a.correct ? 'CORRECT' : (a.selectedOption ? 'WRONG' : 'UNANSWERED');
+          return `
+            <div class="breakdown-item">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                <strong>Q${idx + 1}. ${esc(q.questionText)}</strong>
+                <span class="badge ${badgeCls}">${badgeTxt} (${q.marks}m)</span>
+              </div>
+              <div style="font-size:12.5px;color:var(--text-secondary);">
+                Your Answer: <strong>${esc(a.selectedOption ? `${a.selectedOption}. ${q['option' + a.selectedOption]}` : 'Not Answered')}</strong><br/>
+                Correct Answer: <strong style="color:var(--success-text);">${esc(q.correctOption)}. ${esc(q['option' + q.correctOption])}</strong>
+                ${q.explanation ? `<div style="margin-top:6px;color:var(--navy-primary);"><em>Explanation: ${esc(q.explanation)}</em></div>` : ''}
+              </div>
+            </div>
+          `;
+        }).join('')}
+      `,
+      `<button class="btn btn-soft" id="bd-print">Print Summary</button><button class="btn btn-primary" id="bd-close">Close</button>`,
+      true
+    );
+    document.getElementById('bd-print').onclick = () => window.print();
+    document.getElementById('bd-close').onclick = closeModal;
+  } catch (err) {
+    uiAlert({ title: 'Unable to Load Breakdown', message: err.message });
+  }
 }
 
 window.addEventListener('beforeunload', (e) => {

@@ -886,6 +886,8 @@ tbody tr:hover {
 }
 
 .option-item {
+  width: 100%;
+  text-align: left;
   display: flex;
   align-items: flex-start;
   gap: 12px;
@@ -895,6 +897,7 @@ tbody tr:hover {
   margin-bottom: 10px;
   cursor: pointer;
   background: #FFFFFF;
+  color: var(--text-primary);
   transition: border-color 0.12s, background-color 0.12s;
 }
 
@@ -909,6 +912,14 @@ tbody tr:hover {
   box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.15);
 }
 
+.option-item:focus-visible,
+.q-dot:focus-visible,
+.btn:focus-visible,
+.nav-item:focus-visible {
+  outline: 2px solid var(--blue-accent);
+  outline-offset: 2px;
+}
+
 .nav-grid {
   display: grid;
   grid-template-columns: repeat(5, 1fr);
@@ -917,6 +928,7 @@ tbody tr:hover {
 }
 
 .q-dot {
+  position: relative;
   height: 36px;
   border-radius: 8px;
   border: 1px solid var(--border-strong);
@@ -937,9 +949,37 @@ tbody tr:hover {
   color: var(--warning-text);
 }
 
+.q-dot.answered.flagged {
+  background: var(--success-bg);
+  border-color: #D97706;
+  color: var(--success-text);
+}
+
+.q-dot.answered.flagged::after {
+  content: "★";
+  position: absolute;
+  top: -5px;
+  right: -4px;
+  font-size: 10px;
+  line-height: 1;
+  color: #B45309;
+  background: #FEF3C7;
+  border: 1px solid #F59E0B;
+  border-radius: 999px;
+  padding: 1px 3px;
+}
+
 .q-dot.current {
   border: 2px solid var(--blue-accent);
   box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.16);
+}
+
+.mobile-bar {
+  display: none;
+}
+
+.sidebar-backdrop {
+  display: none;
 }
 
 /* Modal */
@@ -1037,10 +1077,50 @@ tbody tr:hover {
   .auth-shell, .app-shell {
     flex-direction: column;
   }
-  .auth-brand, .sidebar {
+  .auth-brand {
     width: 100%;
+  }
+  .mobile-bar {
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 16px;
+    background: var(--navy-deep);
+    color: #FFFFFF;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  }
+  .sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    width: 264px;
+    z-index: 50;
+    transform: translateX(-105%);
+    transition: transform 0.2s ease;
+    box-shadow: 12px 0 30px rgba(9, 23, 49, 0.35);
+  }
+  .sidebar.open {
+    transform: translateX(0);
+  }
+  .sidebar-backdrop.open {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: rgba(9, 23, 49, 0.45);
+    z-index: 40;
   }
   .kpi-grid, .kpi-grid-3, .exam-session-body, .grid-2 {
     grid-template-columns: 1fr;
+  }
+  .topbar {
+    padding: 14px 16px;
+  }
+  .content {
+    padding: 16px;
   }
 }

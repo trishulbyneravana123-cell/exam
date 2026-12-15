@@ -8,10 +8,13 @@ const state = {
   loginRole: '',
   adminTab: 'overview',
   studentTab: 'overview',
+  mobileMenuOpen: false,
   adminOverview: null,
   adminExams: [],
   adminQuestionsExamId: null,
   adminQuestions: [],
+  adminQuestionSearch: '',
+  adminQuestionPage: 1,
   adminUsers: [],
   adminUserRoleFilter: 'STUDENT',
   adminUserSearch: '',
@@ -20,10 +23,14 @@ const state = {
   adminResultSearch: '',
   studentOverview: null,
   availableExams: [],
+  studentExamSearch: '',
+  studentExamSubject: 'ALL',
   studentResults: [],
+  studentResultSearch: '',
+  studentResultStatus: 'ALL',
   adminTabLoading: false,
   studentTabLoading: false,
-  examSession: null // { exam, questions, answers: {}, flagged: Set, currentIndex, remainingSeconds, totalSeconds, timerId, submitting }
+  examSession: null // { exam, questions, answers: {}, flagged: Set, currentIndex, remainingSeconds, totalSeconds, endTimestampMs, timerId, saveTimerId, submitting }
 };
 
 function esc(val) {
@@ -64,28 +71,96 @@ function showToast(msg) {
   setTimeout(() => el.remove(), 3200);
 }
 
+let modalEscHandler = null;
+let lastFocusedBeforeModal = null;
+
 function closeModal() {
+  if (modalEscHandler) {
+    window.removeEventListener('keydown', modalEscHandler);
+    modalEscHandler = null;
+  }
   document.getElementById('modal-root').innerHTML = '';
+  if (lastFocusedBeforeModal && typeof lastFocusedBeforeModal.focus === 'function' && lastFocusedBeforeModal.isConnected) {
+    lastFocusedBeforeModal.focus();
+  }
+  lastFocusedBeforeModal = null;
 }
 
-function openModal(title, bodyHtml, footerHtml, wide = false) {
+function openModal(title, bodyHtml, footerHtml, wide = false, onCancel = null) {
+  lastFocusedBeforeModal = document.activeElement;
+  if (modalEscHandler) {
+    window.removeEventListener('keydown', modalEscHandler);
+  }
   const root = document.getElementById('modal-root');
   root.innerHTML = `
     <div class="modal-backdrop" id="modal-backdrop">
-      <div class="modal-card ${wide ? 'wide' : ''}">
+      <div class="modal-card ${wide ? 'wide' : ''}" role="dialog" aria-modal="true" aria-labelledby="modal-title-heading">
         <div class="modal-header">
-          <h3>${esc(title)}</h3>
-          <button class="btn btn-outline btn-sm" id="modal-close-x">Close</button>
+          <h3 id="modal-title-heading">${esc(title)}</h3>
+          <button type="button" class="btn btn-outline btn-sm" id="modal-close-x" aria-label="Close modal">Close</button>
         </div>
         <div class="modal-body">${bodyHtml}</div>
         <div class="modal-footer">${footerHtml}</div>
       </div>
     </div>
   `;
-  document.getElementById('modal-close-x').onclick = closeModal;
-  document.getElementById('modal-backdrop').onclick = (e) => {
-    if (e.target.id === 'modal-backdrop') closeModal();
+  const handleDismiss = () => {
+    closeModal();
+    if (typeof onCancel === 'function') onCancel();
   };
+  document.getElementById('modal-close-x').onclick = handleDismiss;
+  document.getElementById('modal-backdrop').onclick = (e) => {
+    if (e.target.id === 'modal-backdrop') handleDismiss();
+  };
+  modalEscHandler = (e) => {
+    if (e.key === 'Escape') handleDismiss();
+  };
+  window.addEventListener('keydown', modalEscHandler);
+}
+
+function uiConfirm({ title = 'Confirm Action', message, confirmText = 'Confirm', cancelText = 'Cancel', danger = false }) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (val) => {
+      if (settled) return;
+      settled = true;
+      closeModal();
+      resolve(val);
+    };
+    openModal(
+      title,
+      `<p style="margin:0;line-height:1.6;color:var(--text-primary);">${esc(message)}</p>`,
+      `<button type="button" class="btn btn-outline" id="confirm-no">${esc(cancelText)}</button><button type="button" class="btn ${danger ? 'btn-danger' : 'btn-primary'}" id="confirm-yes">${esc(confirmText)}</button>`,
+      false,
+      () => { if (!settled) { settled = true; resolve(false); } }
+    );
+    document.getElementById('confirm-no').onclick = () => finish(false);
+    const yesBtn = document.getElementById('confirm-yes');
+    yesBtn.onclick = () => finish(true);
+    yesBtn.focus();
+  });
+}
+
+function uiAlert({ title = 'Notice', message }) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      closeModal();
+      resolve();
+    };
+    openModal(
+      title,
+      `<p style="margin:0;line-height:1.6;color:var(--text-primary);">${esc(message)}</p>`,
+      `<button type="button" class="btn btn-primary" id="alert-ok">OK</button>`,
+      false,
+      () => { if (!settled) { settled = true; resolve(); } }
+    );
+    const okBtn = document.getElementById('alert-ok');
+    okBtn.onclick = finish;
+    okBtn.focus();
+  });
 }
 
 async function api(url, options = {}) {
@@ -407,17 +482,29 @@ function resetCachedSessionData() {
 
 async function handleLogout() {
   if (state.examSession && !state.examSession.submitting) {
-    if (!confirm('You have an active examination in progress. Logging out will submit your current answers first. Continue?')) {
-      return;
-    }
-    await submitActiveExam(true);
-  } else if (!confirm('Are you sure you want to log out?')) {
-    return;
+    const ok = await uiConfirm({
+      title: 'Log Out During Active Exam',
+      message: 'You have an active examination in progress. Logging out will submit your current answers first. Continue?',
+      confirmText: 'Submit & Log Out',
+      danger: true
+    });
+    if (!ok) return;
+    await submitActiveExam(true, { suppressBreakdown: true });
+  } else {
+    const ok = await uiConfirm({
+      title: 'Log Out',
+      message: 'Are you sure you want to log out of your account?',
+      confirmText: 'Log Out'
+    });
+    if (!ok) return;
   }
   await api('/api/auth/logout', { method: 'POST', keepalive: true }).catch(() => ({}));
+  closeModal();
+  clearTimeout(state.examSession?.saveTimerId);
   clearInterval(state.examSession?.timerId);
   state.examSession = null;
   state.user = null;
+  state.mobileMenuOpen = false;
   state.loginIdentifier = '';
   state.loginRole = '';
   resetCachedSessionData();
@@ -509,7 +596,15 @@ function renderAdminDashboard() {
 
   document.getElementById('app').innerHTML = `
     <div class="app-shell">
-      <aside class="sidebar">
+      <div class="mobile-bar">
+        <div style="display:flex;align-items:center;gap:10px;">
+          <button type="button" id="btn-mobile-menu" class="btn btn-outline btn-sm" style="background:rgba(255,255,255,0.12);color:#fff;border-color:rgba(255,255,255,0.25);">☰ Menu</button>
+          <strong>Online Exam</strong>
+        </div>
+        <button type="button" id="btn-mobile-logout" class="btn btn-logout-dark btn-sm">Log Out</button>
+      </div>
+      <div class="sidebar-backdrop ${state.mobileMenuOpen ? 'open' : ''}" id="sidebar-backdrop"></div>
+      <aside class="sidebar ${state.mobileMenuOpen ? 'open' : ''}">
         <div class="sidebar-brand">
           <div class="shield-badge" style="width:36px;height:36px;">🛡️</div>
           <div>
@@ -553,8 +648,20 @@ function renderAdminDashboard() {
   `;
 
   document.querySelectorAll('.nav-item').forEach((btn) => {
-    btn.onclick = () => switchAdminTab(btn.dataset.tab);
+    btn.onclick = () => {
+      state.mobileMenuOpen = false;
+      switchAdminTab(btn.dataset.tab);
+    };
   });
+  document.getElementById('btn-mobile-menu').onclick = () => {
+    state.mobileMenuOpen = !state.mobileMenuOpen;
+    renderAdminDashboard();
+  };
+  document.getElementById('sidebar-backdrop').onclick = () => {
+    state.mobileMenuOpen = false;
+    renderAdminDashboard();
+  };
+  document.getElementById('btn-mobile-logout').onclick = handleLogout;
   document.getElementById('btn-logout').onclick = handleLogout;
   document.getElementById('btn-topbar-logout').onclick = handleLogout;
 
@@ -612,16 +719,8 @@ function renderAdminOverview(container) {
       </div>
     </div>
   `;
-  document.getElementById('ov-go-exams').onclick = async () => {
-    state.adminTab = 'exams';
-    await loadAdminExams();
-    renderAdminDashboard();
-  };
-  document.getElementById('ov-go-results').onclick = async () => {
-    state.adminTab = 'results';
-    await loadAdminResults();
-    renderAdminDashboard();
-  };
+  document.getElementById('ov-go-exams').onclick = () => switchAdminTab('exams');
+  document.getElementById('ov-go-results').onclick = () => switchAdminTab('results');
 }
 
 function renderAdminExams(container) {
@@ -667,10 +766,10 @@ function renderAdminExams(container) {
   document.getElementById('btn-new-exam').onclick = () => openExamEditorModal(null);
   document.getElementById('btn-refresh-exams').onclick = async () => { await loadAdminExams(); renderAdminDashboard(); };
   container.querySelectorAll('[data-questions]').forEach((b) => {
-    b.onclick = async () => {
-      state.adminTab = 'questions';
-      await loadAdminQuestions(Number(b.dataset.questions));
-      renderAdminDashboard();
+    b.onclick = () => {
+      state.adminQuestionsExamId = Number(b.dataset.questions);
+      state.adminQuestionPage = 1;
+      switchAdminTab('questions');
     };
   });
   container.querySelectorAll('[data-edit]').forEach((b) => {
@@ -685,13 +784,19 @@ function renderAdminExams(container) {
         await loadAdminExams();
         renderAdminDashboard();
       } catch (err) {
-        alert(err.message);
+        uiAlert({ title: 'Publish Failed', message: err.message });
       }
     };
   });
   container.querySelectorAll('[data-del]').forEach((b) => {
     b.onclick = async () => {
-      if (!confirm('Delete this examination and all its questions/results?')) return;
+      const ok = await uiConfirm({
+        title: 'Delete Examination',
+        message: 'Delete this examination and all its questions/results? This cannot be undone.',
+        confirmText: 'Delete Exam',
+        danger: true
+      });
+      if (!ok) return;
       await api(`/api/admin/exams/${b.dataset.del}`, { method: 'DELETE' });
       showToast('Exam deleted.');
       await loadAdminExams();
@@ -747,16 +852,34 @@ function openExamEditorModal(exam) {
 
 function renderAdminQuestions(container) {
   const currentExam = state.adminExams.find((e) => e.id === state.adminQuestionsExamId);
+  const query = state.adminQuestionSearch.trim().toLowerCase();
+  const filtered = state.adminQuestions
+    .map((q, origIdx) => ({ q, num: origIdx + 1 }))
+    .filter(({ q }) => !query
+      || q.questionText.toLowerCase().includes(query)
+      || q.optionA.toLowerCase().includes(query)
+      || q.optionB.toLowerCase().includes(query)
+      || q.optionC.toLowerCase().includes(query)
+      || q.optionD.toLowerCase().includes(query));
+
+  const pageSize = 25;
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  state.adminQuestionPage = Math.min(Math.max(1, state.adminQuestionPage), totalPages);
+  const startIdx = (state.adminQuestionPage - 1) * pageSize;
+  const pageItems = filtered.slice(startIdx, startIdx + pageSize);
+
   container.innerHTML = `
     <div class="toolbar">
       <div class="toolbar-group">
         <strong>Exam:</strong>
-        <select id="qb-exam-select" class="select" style="width:300px;">
+        <select id="qb-exam-select" class="select" style="width:280px;">
           ${state.adminExams.map((e) => `<option value="${e.id}" ${e.id === state.adminQuestionsExamId ? 'selected' : ''}>${esc(e.title)} (${e.questionCount} Qs)</option>`).join('')}
         </select>
+        <input id="qb-search" class="input" style="width:210px;" value="${esc(state.adminQuestionSearch)}" placeholder="Search question or option..." />
         ${currentExam ? `<span class="badge badge-info">Total Marks: ${currentExam.totalMarks}</span>` : ''}
       </div>
       <div class="toolbar-group">
+        <button class="btn btn-soft" id="btn-bulk-q" ${!currentExam ? 'disabled' : ''}>Bulk Import</button>
         <button class="btn btn-primary" id="btn-add-q" ${!currentExam ? 'disabled' : ''}>+ Add Question</button>
       </div>
     </div>
@@ -765,9 +888,9 @@ function renderAdminQuestions(container) {
         <table>
           <thead><tr><th>#</th><th>Question</th><th>Options (A / B / C / D)</th><th>Correct</th><th>Marks</th><th>Actions</th></tr></thead>
           <tbody>
-            ${state.adminQuestions.length === 0 ? '<tr><td colspan="6">No questions in this examination yet.</td></tr>' : state.adminQuestions.map((q, idx) => `
+            ${pageItems.length === 0 ? '<tr><td colspan="6">No matching questions in this examination.</td></tr>' : pageItems.map(({ q, num }) => `
               <tr>
-                <td>${idx + 1}</td>
+                <td>${num}</td>
                 <td style="max-width:300px;"><strong>${esc(q.questionText)}</strong></td>
                 <td style="font-size:12px;">A: ${esc(q.optionA)}<br/>B: ${esc(q.optionB)}<br/>C: ${esc(q.optionC)}<br/>D: ${esc(q.optionD)}</td>
                 <td><span class="badge badge-success">${esc(q.correctOption)}</span></td>
@@ -783,29 +906,109 @@ function renderAdminQuestions(container) {
           </tbody>
         </table>
       </div>
+      ${totalPages > 1 ? `
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px;font-size:12px;color:var(--text-secondary);">
+          <span>Showing ${startIdx + 1}–${startIdx + pageItems.length} of ${filtered.length} questions</span>
+          <div class="toolbar-group">
+            <button type="button" class="btn btn-outline btn-sm" id="qb-prev" ${state.adminQuestionPage <= 1 ? 'disabled' : ''}>← Prev</button>
+            <span>Page ${state.adminQuestionPage} / ${totalPages}</span>
+            <button type="button" class="btn btn-outline btn-sm" id="qb-next" ${state.adminQuestionPage >= totalPages ? 'disabled' : ''}>Next →</button>
+          </div>
+        </div>
+      ` : ''}
     </div>
   `;
 
   const sel = document.getElementById('qb-exam-select');
   if (sel) {
     sel.onchange = async () => {
+      state.adminQuestionPage = 1;
       await loadAdminQuestions(Number(sel.value));
       renderAdminDashboard();
     };
   }
+  const qSearchEl = document.getElementById('qb-search');
+  qSearchEl.oninput = (e) => {
+    state.adminQuestionSearch = e.target.value;
+    state.adminQuestionPage = 1;
+    renderAdminQuestions(container);
+    const next = document.getElementById('qb-search');
+    next.focus();
+    next.setSelectionRange(next.value.length, next.value.length);
+  };
+  document.getElementById('qb-prev')?.addEventListener('click', () => {
+    state.adminQuestionPage -= 1;
+    renderAdminQuestions(container);
+  });
+  document.getElementById('qb-next')?.addEventListener('click', () => {
+    state.adminQuestionPage += 1;
+    renderAdminQuestions(container);
+  });
+  document.getElementById('btn-bulk-q').onclick = () => openBulkImportModal(currentExam);
   document.getElementById('btn-add-q').onclick = () => openQuestionModal(null);
   container.querySelectorAll('[data-qedit]').forEach((b) => {
     b.onclick = () => openQuestionModal(state.adminQuestions.find((x) => x.id === Number(b.dataset.qedit)));
   });
   container.querySelectorAll('[data-qdel]').forEach((b) => {
     b.onclick = async () => {
-      if (!confirm('Delete this question?')) return;
+      const ok = await uiConfirm({
+        title: 'Delete Question',
+        message: 'Delete this question from the exam bank?',
+        confirmText: 'Delete',
+        danger: true
+      });
+      if (!ok) return;
       await api(`/api/admin/questions/${b.dataset.qdel}`, { method: 'DELETE' });
       showToast('Question deleted.');
       await loadAdminQuestions(state.adminQuestionsExamId);
       renderAdminDashboard();
     };
   });
+}
+
+function openBulkImportModal(exam) {
+  if (!exam) return;
+  const sample = JSON.stringify([
+    {
+      questionText: 'Which SQL clause filters grouped rows after GROUP BY?',
+      optionA: 'WHERE',
+      optionB: 'HAVING',
+      optionC: 'ORDER BY',
+      optionD: 'DISTINCT',
+      correctOption: 'B',
+      marks: 10,
+      explanation: 'HAVING filters aggregated groups while WHERE filters individual rows.'
+    }
+  ], null, 2);
+
+  openModal(
+    `Bulk Import Questions — ${exam.title}`,
+    `
+      <div id="bulk-err"></div>
+      <p style="margin:0 0 10px;font-size:12.5px;color:var(--text-secondary);">Paste a JSON array of up to 100 question objects (<code>questionText</code>, <code>optionA</code>..<code>optionD</code>, <code>correctOption</code>, <code>marks</code>, <code>explanation</code>).</p>
+      <textarea id="bulk-json" class="textarea" style="min-height:220px;font-family:ui-monospace,monospace;font-size:12px;">${esc(sample)}</textarea>
+    `,
+    `<button type="button" class="btn btn-outline" id="bulk-cancel">Cancel</button><button type="button" class="btn btn-primary" id="bulk-import">Import Questions</button>`,
+    true
+  );
+  document.getElementById('bulk-cancel').onclick = closeModal;
+  document.getElementById('bulk-import').onclick = async () => {
+    const errEl = document.getElementById('bulk-err');
+    errEl.innerHTML = '';
+    try {
+      const parsed = JSON.parse(document.getElementById('bulk-json').value);
+      const data = await api(`/api/admin/exams/${exam.id}/questions/bulk`, {
+        method: 'POST',
+        body: { questions: parsed }
+      });
+      closeModal();
+      showToast(`Imported ${data.importedCount} question(s).`);
+      await loadAdminQuestions(exam.id);
+      renderAdminDashboard();
+    } catch (err) {
+      errEl.innerHTML = `<div class="alert alert-error">${esc(err.message)}</div>`;
+    }
+  };
 }
 
 function openQuestionModal(q) {
@@ -940,14 +1143,20 @@ function renderAdminUsers(container) {
     b.onclick = async () => {
       const u = state.adminUsers.find((x) => x.id === Number(b.dataset.utoggle));
       const next = !u.active;
-      if (!confirm(`${next ? 'Activate' : 'Deactivate'} account for '${u.fullName}'?`)) return;
+      const ok = await uiConfirm({
+        title: `${next ? 'Activate' : 'Deactivate'} Account`,
+        message: `${next ? 'Activate' : 'Deactivate'} account for '${u.fullName}'?`,
+        confirmText: next ? 'Activate' : 'Deactivate',
+        danger: !next
+      });
+      if (!ok) return;
       try {
         await api(`/api/admin/users/${u.id}/active`, { method: 'PATCH', body: { active: next } });
         showToast('Account status updated.');
         await loadAdminUsers();
         renderAdminDashboard();
       } catch (err) {
-        alert(err.message);
+        uiAlert({ title: 'Update Failed', message: err.message });
       }
     };
   });
@@ -1210,7 +1419,15 @@ function renderStudentDashboard() {
 
   document.getElementById('app').innerHTML = `
     <div class="app-shell">
-      <aside class="sidebar">
+      <div class="mobile-bar">
+        <div style="display:flex;align-items:center;gap:10px;">
+          <button type="button" id="btn-mobile-menu" class="btn btn-outline btn-sm" style="background:rgba(255,255,255,0.12);color:#fff;border-color:rgba(255,255,255,0.25);">☰ Menu</button>
+          <strong>Online Exam</strong>
+        </div>
+        <button type="button" id="btn-mobile-logout" class="btn btn-logout-dark btn-sm">Log Out</button>
+      </div>
+      <div class="sidebar-backdrop ${state.mobileMenuOpen ? 'open' : ''}" id="sidebar-backdrop"></div>
+      <aside class="sidebar ${state.mobileMenuOpen ? 'open' : ''}">
         <div class="sidebar-brand">
           <div class="shield-badge" style="width:36px;height:36px;">🎓</div>
           <div>
@@ -1253,8 +1470,20 @@ function renderStudentDashboard() {
   `;
 
   document.querySelectorAll('[data-stab]').forEach((btn) => {
-    btn.onclick = () => switchStudentTab(btn.dataset.stab);
+    btn.onclick = () => {
+      state.mobileMenuOpen = false;
+      switchStudentTab(btn.dataset.stab);
+    };
   });
+  document.getElementById('btn-mobile-menu').onclick = () => {
+    state.mobileMenuOpen = !state.mobileMenuOpen;
+    renderStudentDashboard();
+  };
+  document.getElementById('sidebar-backdrop').onclick = () => {
+    state.mobileMenuOpen = false;
+    renderStudentDashboard();
+  };
+  document.getElementById('btn-mobile-logout').onclick = handleLogout;
   document.getElementById('btn-logout').onclick = handleLogout;
   document.getElementById('btn-topbar-logout').onclick = handleLogout;
 
@@ -1312,18 +1541,47 @@ function renderStudentOverview(container) {
       </div>
     </div>
   `;
-  document.getElementById('cta-exams').onclick = async () => { state.studentTab = 'exams'; await loadAvailableExams(); renderStudentDashboard(); };
-  document.getElementById('cta-results').onclick = async () => { state.studentTab = 'results'; await loadStudentResults(); renderStudentDashboard(); };
-  document.getElementById('cta-profile').onclick = () => { state.studentTab = 'profile'; renderStudentDashboard(); };
+  document.getElementById('cta-exams').onclick = () => switchStudentTab('exams');
+  document.getElementById('cta-results').onclick = () => switchStudentTab('results');
+  document.getElementById('cta-profile').onclick = () => switchStudentTab('profile');
+  if (!state.user.usn) {
+    const notice = document.createElement('div');
+    notice.className = 'alert alert-success';
+    notice.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:12px;background:var(--light-blue-bg);border-color:var(--light-blue-border);color:var(--navy-primary);';
+    notice.innerHTML = '<span><strong>Complete your profile:</strong> Add your University Seat Number (USN) so it appears on your exam results and exports.</span><button type="button" class="btn btn-primary btn-sm" id="btn-add-usn-now">Add USN</button>';
+    container.prepend(notice);
+    document.getElementById('btn-add-usn-now').onclick = () => switchStudentTab('profile');
+  }
   container.querySelectorAll('[data-breakdown]').forEach((b) => {
     b.onclick = () => openResultBreakdownModal(Number(b.dataset.breakdown));
   });
 }
 
 function renderAvailableExams(container) {
+  const subjects = [...new Set(state.availableExams.map((e) => e.subject))].sort();
+  const q = state.studentExamSearch.trim().toLowerCase();
+  const filtered = state.availableExams.filter((ex) => {
+    const subjOk = state.studentExamSubject === 'ALL' || ex.subject === state.studentExamSubject;
+    const textOk = !q || ex.title.toLowerCase().includes(q) || ex.subject.toLowerCase().includes(q);
+    return subjOk && textOk;
+  });
+
   container.innerHTML = `
+    <div class="toolbar">
+      <div class="toolbar-group">
+        <strong>Filter:</strong>
+        <select id="stu-ex-subject" class="select" style="width:200px;">
+          <option value="ALL">All Subjects (${state.availableExams.length})</option>
+          ${subjects.map((s) => `<option value="${esc(s)}" ${state.studentExamSubject === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}
+        </select>
+        <input id="stu-ex-search" class="input" style="width:230px;" value="${esc(state.studentExamSearch)}" placeholder="Search exam title or subject..." />
+      </div>
+      <div class="toolbar-group">
+        <button type="button" class="btn btn-outline btn-sm" id="btn-ref-avexams">Refresh</button>
+      </div>
+    </div>
     <div class="exam-grid">
-      ${state.availableExams.length === 0 ? '<div class="card">No published examinations are available right now.</div>' : state.availableExams.map((ex) => {
+      ${filtered.length === 0 ? '<div class="card">No published examinations match your filter.</div>' : filtered.map((ex) => {
         const blocked = !ex.allowMultipleAttempts && ex.alreadyAttempted;
         return `
           <div class="exam-card">
@@ -1349,6 +1607,22 @@ function renderAvailableExams(container) {
     </div>
   `;
 
+  document.getElementById('stu-ex-subject').onchange = (e) => {
+    state.studentExamSubject = e.target.value;
+    renderAvailableExams(container);
+  };
+  const exSearchEl = document.getElementById('stu-ex-search');
+  exSearchEl.oninput = (e) => {
+    state.studentExamSearch = e.target.value;
+    renderAvailableExams(container);
+    const next = document.getElementById('stu-ex-search');
+    next.focus();
+    next.setSelectionRange(next.value.length, next.value.length);
+  };
+  document.getElementById('btn-ref-avexams').onclick = async () => {
+    await loadAvailableExams();
+    renderStudentDashboard();
+  };
   container.querySelectorAll('[data-start-exam]').forEach((btn) => {
     btn.onclick = () => {
       const ex = state.availableExams.find((x) => x.id === Number(btn.dataset.startExam));
@@ -1356,6 +1630,22 @@ function renderAvailableExams(container) {
     };
   });
 }
+
+function scheduleProgressSave() {
+  const s = state.examSession;
+  if (!s || s.submitting) return;
+  clearTimeout(s.saveTimerId);
+  s.saveTimerId = setTimeout(() => {
+    if (!state.examSession || state.examSession.submitting) return;
+    api(`/api/exams/${s.exam.id}/progress`, {
+      method: 'PUT',
+      keepalive: true,
+      body: { answers: s.answers, flagged: [...s.flagged] }
+    }).catch(() => {});
+  }, 350);
+}
+
+let examKeyHandler = null;
 
 function openExamInstructionsModal(ex) {
   openModal(
@@ -1368,51 +1658,69 @@ function openExamInstructionsModal(ex) {
         <li><strong>Duration:</strong> ${ex.durationMinutes} minutes (auto-submits when timer reaches 00:00)</li>
         <li><strong>Marks:</strong> ${ex.totalMarks} total marks (${ex.passingMarks} required to pass)</li>
         <li><strong>Attempts:</strong> ${ex.allowMultipleAttempts ? 'Multiple attempts allowed' : 'Single attempt only'}</li>
+        <li><strong>Shortcuts &amp; Auto-Save:</strong> Your selections auto-save to the server. Keys <code>A–D</code> select options and <code>←</code>/<code>→</code> navigate questions.</li>
       </ul>
     `,
     `<button class="btn btn-outline" id="inst-cancel">Cancel</button><button class="btn btn-primary" id="inst-begin">Begin Exam Now</button>`
   );
   document.getElementById('inst-cancel').onclick = closeModal;
   document.getElementById('inst-begin').onclick = async () => {
+    const beginBtn = document.getElementById('inst-begin');
+    if (beginBtn) { beginBtn.disabled = true; beginBtn.textContent = 'Starting...'; }
     try {
       const data = await api(`/api/exams/${ex.id}/start`, { method: 'POST' });
       closeModal();
+      const attempt = data.attempt || {};
       const totalSeconds = data.exam.durationMinutes * 60;
+      const remainingSeconds = attempt.remainingSeconds !== undefined ? Number(attempt.remainingSeconds) : totalSeconds;
+      const endTimestampMs = Date.now() + remainingSeconds * 1000;
       state.examSession = {
         exam: data.exam,
         questions: data.questions,
-        answers: {},
-        flagged: new Set(),
+        answers: attempt.answers && typeof attempt.answers === 'object' ? { ...attempt.answers } : {},
+        flagged: new Set(Array.isArray(attempt.flagged) ? attempt.flagged.map(Number) : []),
         currentIndex: 0,
         totalSeconds,
-        remainingSeconds: totalSeconds,
+        remainingSeconds,
+        endTimestampMs,
         submitting: false,
+        saveTimerId: null,
         timerId: null
       };
+      if (attempt.resumed) {
+        showToast('Resumed your active attempt with saved answers.');
+      }
+      if (remainingSeconds <= 0) {
+        renderExamSession();
+        await submitActiveExam(true);
+        return;
+      }
       state.examSession.timerId = setInterval(() => {
         if (!state.examSession || state.examSession.submitting) return;
-        state.examSession.remainingSeconds -= 1;
+        const left = Math.max(0, Math.ceil((state.examSession.endTimestampMs - Date.now()) / 1000));
+        state.examSession.remainingSeconds = left;
         const timerEl = document.getElementById('exam-timer-pill');
         if (timerEl) {
-          timerEl.textContent = fmtTime(state.examSession.remainingSeconds);
-          if (state.examSession.remainingSeconds <= 60) timerEl.classList.add('urgent');
+          timerEl.textContent = fmtTime(left);
+          if (left <= 60) timerEl.classList.add('urgent');
         }
-        if (state.examSession.remainingSeconds <= 0) {
+        if (left <= 0) {
           submitActiveExam(true);
         }
-      }, 1000);
+      }, 500);
       renderExamSession();
     } catch (err) {
       closeModal();
-      alert(err.message);
+      uiAlert({ title: 'Unable to Start Exam', message: err.message });
     }
   };
 }
 
 function renderExamSession() {
   const s = state.examSession;
+  if (!s) return;
   const q = s.questions[s.currentIndex];
-  const selected = s.answers[q.id] || null;
+  const selected = s.answers[q.id] || s.answers[String(q.id)] || null;
   const isFlagged = s.flagged.has(q.id);
   const answeredCount = Object.keys(s.answers).length;
 
@@ -1434,21 +1742,23 @@ function renderExamSession() {
         <div class="card">
           <div class="card-header">
             <span class="badge badge-info">Question ${s.currentIndex + 1} of ${s.questions.length} (${q.marks} Marks)</span>
-            <button id="btn-flag-q" class="btn ${isFlagged ? 'btn-soft' : 'btn-outline'} btn-sm">${isFlagged ? '★ Flagged for Review' : '☆ Flag for Review'}</button>
+            <button type="button" id="btn-flag-q" class="btn ${isFlagged ? 'btn-soft' : 'btn-outline'} btn-sm">${isFlagged ? '★ Flagged for Review' : '☆ Flag for Review'}</button>
           </div>
           <h2 style="margin:0 0 18px;font-size:17px;line-height:1.5;color:var(--navy-dark);">${esc(q.questionText)}</h2>
 
-          ${['A', 'B', 'C', 'D'].map((opt) => `
-            <div class="option-item ${selected === opt ? 'selected' : ''}" data-opt="${opt}">
-              <strong>${opt}.</strong>
-              <span>${esc(q['option' + opt])}</span>
-            </div>
-          `).join('')}
+          <div role="radiogroup" aria-label="Answer choices">
+            ${['A', 'B', 'C', 'D'].map((opt) => `
+              <button type="button" role="radio" aria-checked="${selected === opt ? 'true' : 'false'}" class="option-item ${selected === opt ? 'selected' : ''}" data-opt="${opt}">
+                <strong>${opt}.</strong>
+                <span>${esc(q['option' + opt])}</span>
+              </button>
+            `).join('')}
+          </div>
 
-          <div style="display:flex;justify-content:space-between;margin-top:18px;">
-            <button id="btn-prev-q" class="btn btn-outline" ${s.currentIndex === 0 ? 'disabled' : ''}>← Previous</button>
-            <button id="btn-clear-q" class="btn btn-outline btn-sm">Clear Selection</button>
-            <button id="btn-next-q" class="btn btn-primary" ${s.currentIndex >= s.questions.length - 1 ? 'disabled' : ''}>Next →</button>
+          <div style="display:flex;justify-content:space-between;margin-top:18px;gap:8px;flex-wrap:wrap;">
+            <button type="button" id="btn-prev-q" class="btn btn-outline" ${s.currentIndex === 0 ? 'disabled' : ''}>← Previous</button>
+            <button type="button" id="btn-clear-q" class="btn btn-outline btn-sm">Clear Selection</button>
+            <button type="button" id="btn-next-q" class="btn btn-primary" ${s.currentIndex >= s.questions.length - 1 ? 'disabled' : ''}>Next →</button>
           </div>
         </div>
 
@@ -1459,16 +1769,16 @@ function renderExamSession() {
             ${s.questions.map((item, idx) => {
               const cls = [
                 'q-dot',
-                s.answers[item.id] ? 'answered' : '',
+                (s.answers[item.id] || s.answers[String(item.id)]) ? 'answered' : '',
                 s.flagged.has(item.id) ? 'flagged' : '',
                 idx === s.currentIndex ? 'current' : ''
               ].filter(Boolean).join(' ');
-              return `<button class="${cls}" data-nav="${idx}">${idx + 1}</button>`;
+              return `<button type="button" class="${cls}" data-nav="${idx}" aria-label="Question ${idx + 1}">${idx + 1}</button>`;
             }).join('')}
           </div>
           <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px;font-size:11.5px;color:var(--text-secondary);">
             <span><span class="badge badge-success">■</span> Answered</span>
-            <span><span class="badge badge-warning">■</span> Flagged</span>
+            <span><span class="badge badge-warning">★</span> Flagged</span>
             <span><span class="badge badge-info">□</span> Current</span>
           </div>
         </aside>
@@ -1476,19 +1786,50 @@ function renderExamSession() {
     </div>
   `;
 
+  if (examKeyHandler) {
+    window.removeEventListener('keydown', examKeyHandler);
+  }
+  examKeyHandler = (e) => {
+    if (!state.examSession || document.getElementById('modal-root').innerHTML !== '') return;
+    if (e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
+    const keyMap = { '1': 'A', '2': 'B', '3': 'C', '4': 'D', a: 'A', b: 'B', c: 'C', d: 'D' };
+    const k = e.key.toLowerCase();
+    if (keyMap[k]) {
+      s.answers[q.id] = keyMap[k];
+      scheduleProgressSave();
+      renderExamSession();
+    } else if (e.key === 'ArrowLeft' && s.currentIndex > 0) {
+      s.currentIndex -= 1;
+      renderExamSession();
+    } else if (e.key === 'ArrowRight' && s.currentIndex < s.questions.length - 1) {
+      s.currentIndex += 1;
+      renderExamSession();
+    } else if (k === 'f') {
+      if (s.flagged.has(q.id)) s.flagged.delete(q.id);
+      else s.flagged.add(q.id);
+      scheduleProgressSave();
+      renderExamSession();
+    }
+  };
+  window.addEventListener('keydown', examKeyHandler);
+
   document.querySelectorAll('[data-opt]').forEach((el) => {
     el.onclick = () => {
       s.answers[q.id] = el.dataset.opt;
+      scheduleProgressSave();
       renderExamSession();
     };
   });
   document.getElementById('btn-clear-q').onclick = () => {
     delete s.answers[q.id];
+    delete s.answers[String(q.id)];
+    scheduleProgressSave();
     renderExamSession();
   };
   document.getElementById('btn-flag-q').onclick = () => {
     if (s.flagged.has(q.id)) s.flagged.delete(q.id);
     else s.flagged.add(q.id);
+    scheduleProgressSave();
     renderExamSession();
   };
   document.getElementById('btn-prev-q').onclick = () => {
@@ -1500,21 +1841,27 @@ function renderExamSession() {
   document.querySelectorAll('[data-nav]').forEach((b) => {
     b.onclick = () => { s.currentIndex = Number(b.dataset.nav); renderExamSession(); };
   });
-  document.getElementById('btn-submit-exam').onclick = () => {
+  document.getElementById('btn-submit-exam').onclick = async () => {
     const unanswered = s.questions.length - Object.keys(s.answers).length;
     const msg = unanswered > 0
       ? `You have ${unanswered} unanswered question(s). Submit examination now?`
       : 'Submit your examination answers now?';
-    if (confirm(msg)) submitActiveExam(false);
+    const ok = await uiConfirm({ title: 'Submit Examination', message: msg, confirmText: 'Submit Exam' });
+    if (ok) submitActiveExam(false);
   };
   document.getElementById('btn-exam-logout').onclick = handleLogout;
 }
 
-async function submitActiveExam(autoSubmitted) {
+async function submitActiveExam(autoSubmitted, opts = {}) {
   const s = state.examSession;
   if (!s || s.submitting) return;
   s.submitting = true;
+  clearTimeout(s.saveTimerId);
   clearInterval(s.timerId);
+  if (examKeyHandler) {
+    window.removeEventListener('keydown', examKeyHandler);
+    examKeyHandler = null;
+  }
   const elapsed = Math.max(0, s.totalSeconds - Math.max(0, s.remainingSeconds));
   try {
     const data = await api(`/api/exams/${s.exam.id}/submit`, {
@@ -1522,6 +1869,9 @@ async function submitActiveExam(autoSubmitted) {
       body: { answers: s.answers, timeTakenSeconds: elapsed }
     });
     state.examSession = null;
+    if (opts.suppressBreakdown) {
+      return;
+    }
     state.studentTab = 'results';
     await loadStudentResults();
     renderStudentDashboard();
@@ -1529,22 +1879,41 @@ async function submitActiveExam(autoSubmitted) {
     openResultBreakdownModal(data.result.id);
   } catch (err) {
     s.submitting = false;
-    alert(err.message);
+    uiAlert({ title: 'Submission Error', message: err.message });
   }
 }
 
 function renderStudentResults(container) {
+  const q = state.studentResultSearch.trim().toLowerCase();
+  const filtered = state.studentResults.filter((r) => {
+    const statusOk = state.studentResultStatus === 'ALL'
+      || (state.studentResultStatus === 'PASSED' && r.passed)
+      || (state.studentResultStatus === 'FAILED' && !r.passed);
+    const textOk = !q || r.examTitle.toLowerCase().includes(q) || r.subject.toLowerCase().includes(q);
+    return statusOk && textOk;
+  });
+
   container.innerHTML = `
-    <div class="card">
-      <div class="card-header">
-        <h2 class="card-title">My Examination Results</h2>
+    <div class="toolbar">
+      <div class="toolbar-group">
+        <strong>Filter:</strong>
+        <select id="stu-res-status" class="select" style="width:160px;">
+          <option value="ALL">All Statuses</option>
+          <option value="PASSED" ${state.studentResultStatus === 'PASSED' ? 'selected' : ''}>Passed</option>
+          <option value="FAILED" ${state.studentResultStatus === 'FAILED' ? 'selected' : ''}>Failed</option>
+        </select>
+        <input id="stu-res-search" class="input" style="width:220px;" value="${esc(state.studentResultSearch)}" placeholder="Search exam or subject..." />
+      </div>
+      <div class="toolbar-group">
         <button class="btn btn-outline btn-sm" id="btn-ref-myres">Refresh</button>
       </div>
+    </div>
+    <div class="card">
       <div class="table-wrap">
         <table>
           <thead><tr><th>ID</th><th>Exam Title</th><th>Subject</th><th>Score</th><th>Percentage</th><th>Correct/Wrong</th><th>Status</th><th>Time</th><th>Submitted At</th><th>Action</th></tr></thead>
           <tbody>
-            ${state.studentResults.length === 0 ? '<tr><td colspan="10">No examination results yet.</td></tr>' : state.studentResults.map((r) => `
+            ${filtered.length === 0 ? '<tr><td colspan="10">No examination results match your filter.</td></tr>' : filtered.map((r) => `
               <tr>
                 <td>${r.id}</td>
                 <td><strong>${esc(r.examTitle)}</strong></td>
@@ -1563,6 +1932,18 @@ function renderStudentResults(container) {
       </div>
     </div>
   `;
+  document.getElementById('stu-res-status').onchange = (e) => {
+    state.studentResultStatus = e.target.value;
+    renderStudentResults(container);
+  };
+  const rSearchEl = document.getElementById('stu-res-search');
+  rSearchEl.oninput = (e) => {
+    state.studentResultSearch = e.target.value;
+    renderStudentResults(container);
+    const next = document.getElementById('stu-res-search');
+    next.focus();
+    next.setSelectionRange(next.value.length, next.value.length);
+  };
   document.getElementById('btn-ref-myres').onclick = async () => { await loadStudentResults(); renderStudentDashboard(); };
   container.querySelectorAll('[data-breakdown]').forEach((b) => {
     b.onclick = () => openResultBreakdownModal(Number(b.dataset.breakdown));
@@ -1571,6 +1952,7 @@ function renderStudentResults(container) {
 
 function renderStudentProfile(container) {
   const u = state.user;
+  const needsPassSetup = Boolean(u.needsPasswordSetup);
   container.innerHTML = `
     <div class="grid-2" style="gap:20px;align-items:start;">
       <div class="card">
@@ -1592,13 +1974,15 @@ function renderStudentProfile(container) {
       </div>
 
       <div class="card">
-        <h2 class="card-title" style="margin-bottom:16px;">Change Password</h2>
+        <h2 class="card-title" style="margin-bottom:16px;">${needsPassSetup ? 'Set Account Password' : 'Change Password'}</h2>
         <div id="pass-msg"></div>
         <form id="password-form">
-          <div class="field-group"><label>Current Password</label><input id="cp-current" class="input" type="password" required /></div>
+          ${needsPassSetup
+            ? '<p style="margin:0 0 12px;font-size:12px;color:var(--text-secondary);">You signed in with Google. Set a password if you also want to sign in with USN or email.</p>'
+            : '<div class="field-group"><label>Current Password</label><input id="cp-current" class="input" type="password" required /></div>'}
           <div class="field-group"><label>New Password (min 6 chars)</label><input id="cp-new" class="input" type="password" required /></div>
           <div class="field-group"><label>Confirm New Password</label><input id="cp-confirm" class="input" type="password" required /></div>
-          <button type="submit" class="btn btn-soft">Update Password</button>
+          <button type="submit" class="btn btn-soft">${needsPassSetup ? 'Set Password' : 'Update Password'}</button>
         </form>
         <div style="border-top:1px solid var(--border-subtle);margin-top:20px;padding-top:16px;display:flex;justify-content:space-between;align-items:center;gap:12px;">
           <div>
@@ -1613,7 +1997,12 @@ function renderStudentProfile(container) {
 
   document.getElementById('profile-form').onsubmit = async (e) => {
     e.preventDefault();
-    if (!confirm('Save changes to your profile details?')) return;
+    const ok = await uiConfirm({
+      title: 'Save Profile',
+      message: 'Save changes to your profile details?',
+      confirmText: 'Save Changes'
+    });
+    if (!ok) return;
     try {
       const data = await api('/api/profile', {
         method: 'PUT',
@@ -1634,16 +2023,19 @@ function renderStudentProfile(container) {
   document.getElementById('password-form').onsubmit = async (e) => {
     e.preventDefault();
     try {
-      await api('/api/profile/password', {
+      const currentEl = document.getElementById('cp-current');
+      const res = await api('/api/profile/password', {
         method: 'PUT',
         body: {
-          currentPassword: document.getElementById('cp-current').value,
+          ...(currentEl ? { currentPassword: currentEl.value } : {}),
           newPassword: document.getElementById('cp-new').value,
           confirmNewPassword: document.getElementById('cp-confirm').value
         }
       });
+      if (res.user) state.user = res.user;
       document.getElementById('password-form').reset();
-      document.getElementById('pass-msg').innerHTML = '<div class="alert alert-success">Password changed securely.</div>';
+      showToast('Password saved securely.');
+      renderStudentProfile(container);
     } catch (err) {
       document.getElementById('pass-msg').innerHTML = `<div class="alert alert-error">${esc(err.message)}</div>`;
     }
@@ -1693,6 +2085,17 @@ window.addEventListener('beforeunload', (e) => {
   if (state.examSession && !state.examSession.submitting) {
     e.preventDefault();
     e.returnValue = '';
+  }
+});
+
+window.addEventListener('pagehide', () => {
+  const s = state.examSession;
+  if (s && !s.submitting && typeof navigator.sendBeacon === 'function') {
+    const blob = new Blob(
+      [JSON.stringify({ answers: s.answers, flagged: [...s.flagged] })],
+      { type: 'application/json' }
+    );
+    navigator.sendBeacon(`/api/exams/${s.exam.id}/progress`, blob);
   }
 });
 

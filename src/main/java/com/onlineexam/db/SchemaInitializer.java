@@ -101,6 +101,9 @@ public final class SchemaInitializer {
             ensureColumnExists(conn, "exams", "allow_multiple_attempts",
                     "INTEGER NOT NULL DEFAULT 1");
             ensureColumnExists(conn, "users", "usn", "TEXT COLLATE NOCASE");
+            ensureColumnExists(conn, "users", "token_version", "INTEGER NOT NULL DEFAULT 1");
+            ensureColumnExists(conn, "users", "needs_password_setup", "INTEGER NOT NULL DEFAULT 0");
+            ensureColumnExists(conn, "results", "passing_marks", "INTEGER");
             stmt.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_usn ON users(usn COLLATE NOCASE) WHERE usn IS NOT NULL;");
         }
     }

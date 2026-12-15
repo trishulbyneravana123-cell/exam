@@ -1,0 +1,252 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const http = require('node:http');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'oes-test-'));
+process.env.DB_PATH = path.join(tempDir, 'test_exam.db');
+delete process.env.DATABASE_URL;
+
+const { handleApi } = require('../lib/router');
+const { getDb } = require('../lib/db');
+
+let server;
+let baseUrl;
+
+async function reqJson(pathname, { method = 'GET', body, cookie, headers = {} } = {}) {
+  const res = await fetch(`${baseUrl}${pathname}`, {
+    method,
+    headers: {
+      ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      ...(cookie ? { Cookie: cookie } : {}),
+      ...headers
+    },
+    body: body !== undefined ? JSON.stringify(body) : undefined
+  });
+  const setCookie = res.headers.get('set-cookie');
+  const text = await res.text();
+  let json = null;
+  if ((res.headers.get('content-type') || '').includes('application/json')) {
+    json = JSON.parse(text);
+  }
+  return { status: res.status, headers: res.headers, setCookie, text, json };
+}
+
+function extractSessionCookie(setCookieHeader) {
+  assert.ok(setCookieHeader, 'Expected Set-Cookie header');
+  const match = setCookieHeader.match(/oes_session=[^;]+/);
+  assert.ok(match, 'Expected oes_session cookie');
+  return match[0];
+}
+
+test.before(async () => {
+  await getDb();
+  server = http.createServer((req, res) => handleApi(req, res));
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const addr = server.address();
+  baseUrl = `http://127.0.0.1:${addr.port}`;
+});
+
+test.after(async () => {
+  if (server) {
+    await new Promise((resolve) => server.close(resolve));
+  }
+  try {
+    const db = await getDb();
+    if (db._raw && typeof db._raw.close === 'function') {
+      db._raw.close();
+    }
+  } catch { /* ignore */ }
+  try {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  } catch { /* ignore Windows handle delay in temp dir */ }
+});
+
+test('security headers, health endpoint, and cross-origin guard', async () => {
+  const health = await reqJson('/api/health');
+  assert.equal(health.status, 200);
+  assert.equal(health.json.ok, true);
+  assert.equal(health.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(health.headers.get('x-frame-options'), 'DENY');
+
+  const crossOrigin = await reqJson('/api/auth/logout', {
+    method: 'POST',
+    headers: { Origin: 'https://evil.example.com' }
+  });
+  assert.equal(crossOrigin.status, 403);
+});
+
+test('USN student registration, login, and token revocation on logout & password change', async () => {
+  const reg = await reqJson('/api/auth/register', {
+    method: 'POST',
+    body: {
+      fullName: '=HYPERLINK("http://evil") Student',
+      usn: '1MS22CS099',
+      email: 'student99@university.edu',
+      password: 'Password123!',
+      confirmPassword: 'Password123!'
+    }
+  });
+  assert.equal(reg.status, 201);
+  assert.equal(reg.json.user.usn, '1MS22CS099');
+  assert.equal(reg.json.user.role, 'STUDENT');
+
+  const login = await reqJson('/api/auth/login', {
+    method: 'POST',
+    body: {
+      identifier: '1ms22cs099',
+      password: 'Password123!',
+      expectedRole: 'STUDENT',
+      withOverview: true
+    }
+  });
+  assert.equal(login.status, 200);
+  assert.ok(login.json.overview);
+  const oldCookie = extractSessionCookie(login.setCookie);
+
+  const meBefore = await reqJson('/api/auth/me', { cookie: oldCookie });
+  assert.equal(meBefore.json.user.usn, '1MS22CS099');
+
+  // Password change must rotate token_version and invalidate previous cookie while returning fresh valid cookie
+  const chg = await reqJson('/api/profile/password', {
+    method: 'PUT',
+    cookie: oldCookie,
+    body: {
+      currentPassword: 'Password123!',
+      newPassword: 'Password456!',
+      confirmNewPassword: 'Password456!'
+    }
+  });
+  assert.equal(chg.status, 200);
+  const newCookie = extractSessionCookie(chg.setCookie);
+
+  const meWithRevokedCookie = await reqJson('/api/auth/me', { cookie: oldCookie });
+  assert.equal(meWithRevokedCookie.json.user, null);
+
+  const meWithNewCookie = await reqJson('/api/auth/me', { cookie: newCookie });
+  assert.equal(meWithNewCookie.json.user.usn, '1MS22CS099');
+
+  // Logout must also revoke cookie server-side via token_version bump
+  const logout = await reqJson('/api/auth/logout', { method: 'POST', cookie: newCookie });
+  assert.equal(logout.status, 200);
+
+  const meAfterLogout = await reqJson('/api/auth/me', { cookie: newCookie });
+  assert.equal(meAfterLogout.json.user, null);
+});
+
+test('resumable exam attempt, single-attempt duplicate guard, and CSV formula escaping', async () => {
+  // Sign in newly registered student
+  const stuLogin = await reqJson('/api/auth/login', {
+    method: 'POST',
+    body: { identifier: '1MS22CS099', password: 'Password456!', expectedRole: 'STUDENT' }
+  });
+  assert.equal(stuLogin.status, 200);
+  const stuCookie = extractSessionCookie(stuLogin.setCookie);
+
+  const avail = await reqJson('/api/exams/available', { cookie: stuCookie });
+  const singleAttemptExam = avail.json.exams.find((e) => !e.allowMultipleAttempts);
+  assert.ok(singleAttemptExam, 'Expected seeded single-attempt exam');
+
+  const start1 = await reqJson(`/api/exams/${singleAttemptExam.id}/start`, {
+    method: 'POST',
+    cookie: stuCookie
+  });
+  assert.equal(start1.status, 200);
+  assert.equal(start1.json.attempt.resumed, false);
+  const firstQId = start1.json.questions[0].id;
+
+  const prog = await reqJson(`/api/exams/${singleAttemptExam.id}/progress`, {
+    method: 'PUT',
+    cookie: stuCookie,
+    body: { answers: { [firstQId]: 'B' }, flagged: [firstQId] }
+  });
+  assert.equal(prog.status, 200);
+  assert.equal(prog.json.ok, true);
+
+  const start2 = await reqJson(`/api/exams/${singleAttemptExam.id}/start`, {
+    method: 'POST',
+    cookie: stuCookie
+  });
+  assert.equal(start2.status, 200);
+  assert.equal(start2.json.attempt.resumed, true);
+  assert.equal(start2.json.attempt.answers[String(firstQId)], 'B');
+  assert.deepEqual(start2.json.attempt.flagged, [firstQId]);
+
+  // Parallel duplicate submissions on a single-attempt exam: exactly 1 succeeds (201) and 1 is rejected (400)
+  const [subA, subB] = await Promise.all([
+    reqJson(`/api/exams/${singleAttemptExam.id}/submit`, {
+      method: 'POST',
+      cookie: stuCookie,
+      body: { answers: { [firstQId]: 'B' }, timeTakenSeconds: 45 }
+    }),
+    reqJson(`/api/exams/${singleAttemptExam.id}/submit`, {
+      method: 'POST',
+      cookie: stuCookie,
+      body: { answers: { [firstQId]: 'B' }, timeTakenSeconds: 45 }
+    })
+  ]);
+  const statuses = [subA.status, subB.status].sort((a, b) => a - b);
+  assert.deepEqual(statuses, [201, 400]);
+
+  // Admin login, bulk import, and CSV formula injection check
+  const adminLogin = await reqJson('/api/auth/login', {
+    method: 'POST',
+    body: {
+      identifier: 'trishulbyneravana123@gmail.com',
+      password: process.env.ADMIN_PRESET_PASSWORD || 'J@va4all0fyou',
+      expectedRole: 'ADMIN'
+    }
+  });
+  assert.equal(adminLogin.status, 200);
+  const adminCookie = extractSessionCookie(adminLogin.setCookie);
+
+  const csvRes = await reqJson('/api/admin/results/csv', { cookie: adminCookie });
+  assert.equal(csvRes.status, 200);
+  assert.ok(csvRes.text.includes('"\'=HYPERLINK(""http://evil"") Student"'));
+
+  const createdExam = await reqJson('/api/admin/exams', {
+    method: 'POST',
+    cookie: adminCookie,
+    body: {
+      title: 'Automated Verification Exam',
+      subject: 'QA Testing',
+      durationMinutes: 15,
+      passingMarks: 10
+    }
+  });
+  assert.equal(createdExam.status, 201);
+
+  const bulk = await reqJson(`/api/admin/exams/${createdExam.json.exam.id}/questions/bulk`, {
+    method: 'POST',
+    cookie: adminCookie,
+    body: {
+      questions: [
+        {
+          questionText: 'What does HTTP status code 201 indicate?',
+          optionA: 'Accepted',
+          optionB: 'Created',
+          optionC: 'No Content',
+          optionD: 'Conflict',
+          correctOption: 'B',
+          marks: 10,
+          explanation: '201 Created confirms a new resource was created.'
+        },
+        {
+          questionText: 'Which SQL constraint prevents duplicate values?',
+          optionA: 'DEFAULT',
+          optionB: 'CHECK',
+          optionC: 'UNIQUE',
+          optionD: 'NOT NULL',
+          correctOption: 'C',
+          marks: 10,
+          explanation: 'UNIQUE enforces column uniqueness.'
+        }
+      ]
+    }
+  });
+  assert.equal(bulk.status, 201);
+  assert.equal(bulk.json.importedCount, 2);
+  assert.equal(bulk.json.questions.length, 2);
+});

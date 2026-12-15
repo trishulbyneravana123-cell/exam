@@ -182,6 +182,141 @@ async function api(url, options = {}) {
   return res;
 }
 
+const ICONS = {
+  shield: '<path d="M12 2l7 4v6c0 5-3.5 9-7 10-3.5-1-7-5-7-10V6l7-4z"/><path d="M9 12l2 2 4-4"/>',
+  grad: '<path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/>',
+  lock: '<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  chart: '<path d="M3 3v18h18"/><path d="M7 16l4-4 4 3 5-6"/>',
+  dashboard: '<rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/>',
+  exams: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>',
+  questions: '<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/>',
+  users: '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+  results: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>',
+  profile: '<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
+  logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>',
+  plus: '<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>',
+  upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>',
+  refresh: '<polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>',
+  download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>',
+  award: '<circle cx="12" cy="8" r="7"/><polyline points="8.21 13.89 7 23 12 20 17 23 15.79 13.88"/>',
+  check: '<polyline points="20 6 9 17 4 12"/>',
+  flag: '<path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/>',
+  menu: '<line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/>'
+};
+
+function svgIcon(name, cls = 'icon') {
+  return `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ''}</svg>`;
+}
+
+function renderPctCell(pct) {
+  const num = Math.min(100, Math.max(0, Number(pct) || 0));
+  return `<div class="pct-cell"><span class="tabular-nums">${num.toFixed(1)}%</span><div class="mini-bar"><span style="width:${num}%"></span></div></div>`;
+}
+
+function renderPassFailDonut(passedCount, failedCount, passRatePct, emptyMsg) {
+  const passed = Number(passedCount) || 0;
+  const failed = Number(failedCount) || 0;
+  const total = passed + failed;
+  if (total === 0) {
+    return `<div class="chart-empty">${esc(emptyMsg)}</div>`;
+  }
+  const r = 52;
+  const c = 2 * Math.PI * r;
+  const passArc = (passed / total) * c;
+  const failArc = c - passArc;
+  return `
+    <div class="donut-wrap">
+      <div class="donut-svg-box">
+        <svg viewBox="0 0 132 132" width="138" height="138" aria-label="Pass and fail distribution chart">
+          <circle cx="66" cy="66" r="${r}" fill="none" stroke="#E2E8F0" stroke-width="15"/>
+          <circle cx="66" cy="66" r="${r}" fill="none" stroke="#059669" stroke-width="15"
+            stroke-dasharray="${passArc.toFixed(2)} ${c.toFixed(2)}" transform="rotate(-90 66 66)" stroke-linecap="butt"/>
+          ${failed > 0 ? `<circle cx="66" cy="66" r="${r}" fill="none" stroke="#DC2626" stroke-width="15"
+            stroke-dasharray="${failArc.toFixed(2)} ${c.toFixed(2)}" stroke-dashoffset="${(-passArc).toFixed(2)}" transform="rotate(-90 66 66)" stroke-linecap="butt"/>` : ''}
+        </svg>
+        <div class="donut-center">
+          <strong class="tabular-nums">${Math.round(Number(passRatePct) || 0)}%</strong>
+          <span>Pass Rate</span>
+        </div>
+      </div>
+      <div class="chart-legend">
+        <div class="legend-item">
+          <span class="legend-left"><span class="legend-dot" style="background:#059669;"></span>Passed</span>
+          <strong class="tabular-nums">${passed}</strong>
+        </div>
+        <div class="legend-item">
+          <span class="legend-left"><span class="legend-dot" style="background:#DC2626;"></span>Failed</span>
+          <strong class="tabular-nums">${failed}</strong>
+        </div>
+        <div class="legend-item">
+          <span class="legend-left"><span class="legend-dot" style="background:#2563EB;"></span>Total Attempts</span>
+          <strong class="tabular-nums">${total}</strong>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderSubjectBarChart(subjectBreakdown, emptyMsg) {
+  const rows = Array.isArray(subjectBreakdown) ? subjectBreakdown : [];
+  if (rows.length === 0) {
+    return `<div class="chart-empty">${esc(emptyMsg)}</div>`;
+  }
+  return `
+    <div class="bar-chart">
+      ${rows.map((s) => {
+        const pct = Math.min(100, Math.max(0, Number(s.averagePercentage) || 0));
+        return `
+          <div class="bar-row">
+            <div class="bar-row-meta">
+              <span class="bar-row-label">${esc(s.subject)}</span>
+              <span class="bar-row-val tabular-nums">${pct.toFixed(1)}% avg • ${s.attempts} attempt${s.attempts === 1 ? '' : 's'}</span>
+            </div>
+            <div class="h-bar-track"><div class="h-bar-fill" style="width:${pct}%"></div></div>
+          </div>
+        `;
+      }).join('')}
+    </div>
+  `;
+}
+
+function renderScoreTrendChart(recentResults, emptyMsg) {
+  const items = Array.isArray(recentResults) ? recentResults.slice(0, 8).reverse() : [];
+  if (items.length === 0) {
+    return `<div class="chart-empty">${esc(emptyMsg)}</div>`;
+  }
+  const w = 480;
+  const h = 164;
+  const padX = 28;
+  const padY = 18;
+  const innerW = w - padX * 2;
+  const innerH = h - padY * 2 - 14;
+  const coords = items.map((r, i) => {
+    const x = items.length === 1 ? w / 2 : padX + (i / (items.length - 1)) * innerW;
+    const pct = Math.min(100, Math.max(0, Number(r.percentage) || 0));
+    const y = padY + innerH - (pct / 100) * innerH;
+    return { x, y, pct, label: r.examTitle.slice(0, 12) };
+  });
+  const linePts = coords.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+  const areaPts = `${coords[0].x.toFixed(1)},${(padY + innerH).toFixed(1)} ${linePts} ${coords[coords.length - 1].x.toFixed(1)},${(padY + innerH).toFixed(1)}`;
+  return `
+    <svg viewBox="0 0 ${w} ${h}" style="width:100%;height:auto;display:block;" aria-label="Score progression chart">
+      ${[0, 50, 100].map((v) => {
+        const y = padY + innerH - (v / 100) * innerH;
+        return `<line x1="${padX}" y1="${y}" x2="${w - padX}" y2="${y}" stroke="#E2E8F0" stroke-dasharray="3 3"/><text x="4" y="${y + 4}" fill="#64748B" font-size="10">${v}%</text>`;
+      }).join('')}
+      ${coords.length > 1 ? `<polygon points="${areaPts}" fill="rgba(37, 99, 235, 0.10)"/>` : ''}
+      ${coords.length > 1 ? `<polyline fill="none" stroke="#2563EB" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" points="${linePts}"/>` : ''}
+      ${coords.map((p, idx) => `
+        <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="4.5" fill="#FFFFFF" stroke="#173870" stroke-width="2.5"/>
+        <text x="${p.x.toFixed(1)}" y="${(p.y - 9).toFixed(1)}" text-anchor="middle" fill="#0F2347" font-size="10" font-weight="700">${Math.round(p.pct)}%</text>
+        <text x="${p.x.toFixed(1)}" y="${h - 4}" text-anchor="middle" fill="#64748B" font-size="9.5">#${idx + 1}</text>
+      `).join('')}
+    </svg>
+  `;
+}
+
 // ---------------- AUTH VIEW ----------------
 function renderAuth() {
   const app = document.getElementById('app');
@@ -190,51 +325,49 @@ function renderAuth() {
     <div class="auth-shell">
       <aside class="auth-brand">
         <div class="brand-header">
-          <div class="shield-badge">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M12 2l7 4v6c0 5-3.5 9-7 10-3.5-1-7-5-7-10V6l7-4z"/>
-              <path d="M9 12l2 2 4-4"/>
-            </svg>
-          </div>
-          <div class="brand-tag">ONLINE EXAMINATION SUITE</div>
+          <div class="shield-badge">${svgIcon('shield', 'icon icon-lg')}</div>
+          <div class="brand-tag">UNIVERSITY ASSESSMENT SUITE</div>
         </div>
-        <h1>Online Examination<br/>System</h1>
-        <p class="brand-sub">Sign in with your Username, Email, or USN — or register a new student account with your USN.</p>
+        <h1>Online Examination<br/>Portal</h1>
+        <p class="brand-sub">Sign in with your Username, Email, or University Seat Number (USN) — or create a verified student account.</p>
         <div class="feature-card">
-          <div class="feature-icon">🔒</div>
+          <div class="feature-icon">${svgIcon('lock')}</div>
           <div>
-            <strong>Role-Based Security</strong>
-            <span>Dedicated Administrator Console and Student Portal with PBKDF2 password hashing.</span>
+            <strong>Role-Isolated Security</strong>
+            <span>Administrator Console and Student Portal protected with PBKDF2 hashing &amp; session revocation.</span>
           </div>
         </div>
         <div class="feature-card">
-          <div class="feature-icon">⏱</div>
+          <div class="feature-icon">${svgIcon('clock')}</div>
           <div>
-            <strong>Precision Exam Timer</strong>
-            <span>Live countdown clock, question navigator, review flags, and instant auto-submit.</span>
+            <strong>Server-Backed Exam Timer</strong>
+            <span>Resumable progress auto-save, keyboard shortcuts, review flags, and automatic submission.</span>
           </div>
         </div>
         <div class="feature-card">
-          <div class="feature-icon">📊</div>
+          <div class="feature-icon">${svgIcon('chart')}</div>
           <div>
-            <strong>Instant Analytics &amp; Review</strong>
-            <span>Automated grading, question-by-question explanations, and CSV reporting.</span>
+            <strong>Live Analytics &amp; Breakdown</strong>
+            <span>Real-time score visualizations, per-question explanations, and sanitized CSV exports.</span>
           </div>
         </div>
-        <div class="brand-footer">Online Examination Suite • Web &amp; Desktop Edition</div>
+        <div class="brand-footer">
+          <span>Online Examination System</span>
+          <span>Web &amp; Java 17 Desktop</span>
+        </div>
       </aside>
 
       <main class="auth-main">
         <div class="auth-card">
-          <div class="auth-kicker">ONLINE EXAMINATION SYSTEM</div>
+          <div class="auth-kicker">EXAMINATION PORTAL</div>
           <h2 class="auth-title">${isSignIn ? 'Sign In to Your Account' : 'Student Registration (USN)'}</h2>
           <p class="auth-sub">${isSignIn
-            ? 'Enter your Username, Email, or USN below to access your portal.'
-            : 'Register using your University Seat Number (USN) to access exams.'}</p>
+            ? 'Enter your credentials below to continue to your workspace.'
+            : 'Register with your official University Seat Number (USN) to take exams.'}</p>
 
-          <div class="tab-switcher">
-            <button type="button" id="tab-signin" class="btn ${isSignIn ? 'btn-primary' : 'btn-soft'}">Sign In</button>
-            <button type="button" id="tab-register" class="btn ${!isSignIn ? 'btn-primary' : 'btn-soft'}">Register with USN</button>
+          <div class="tab-switcher" role="tablist">
+            <button type="button" id="tab-signin" role="tab" aria-selected="${isSignIn}" class="tab-pill ${isSignIn ? 'active' : ''}">Sign In</button>
+            <button type="button" id="tab-register" role="tab" aria-selected="${!isSignIn}" class="tab-pill ${!isSignIn ? 'active' : ''}">Register with USN</button>
           </div>
 
           ${state.authError ? `<div class="alert alert-error">${esc(state.authError)}</div>` : ''}
@@ -302,14 +435,13 @@ function renderSignInForm() {
     ` : ''}
 
     <div class="demo-box">
-      <div class="demo-box-title">Quick Access &amp; Student Demo</div>
-      <div class="demo-box-info">
-        Student Demo: alice (1MS22CS001) / student123<br/>
-        Administration: Sign in using your authorized Admin Gmail &amp; preset password.
+      <div>
+        <div class="demo-box-title">Quick Student Demo Access</div>
+        <div class="demo-box-info">
+          <code>alice</code> / <code>1MS22CS001</code> • Password: <code>student123</code>
+        </div>
       </div>
-      <div class="demo-actions">
-        <button type="button" id="fill-student" class="btn btn-outline btn-sm">Fill Student</button>
-      </div>
+      <button type="button" id="fill-student" class="btn btn-outline btn-sm">Fill Student</button>
     </div>
   `;
 }
@@ -598,26 +730,27 @@ function renderAdminDashboard() {
     <div class="app-shell">
       <div class="mobile-bar">
         <div style="display:flex;align-items:center;gap:10px;">
-          <button type="button" id="btn-mobile-menu" class="btn btn-outline btn-sm" style="background:rgba(255,255,255,0.12);color:#fff;border-color:rgba(255,255,255,0.25);">☰ Menu</button>
+          <button type="button" id="btn-mobile-menu" class="btn btn-outline btn-sm" style="background:rgba(255,255,255,0.12);color:#fff;border-color:rgba(255,255,255,0.25);">${svgIcon('menu')} <span>Menu</span></button>
           <strong>Online Exam</strong>
         </div>
-        <button type="button" id="btn-mobile-logout" class="btn btn-logout-dark btn-sm">Log Out</button>
+        <button type="button" id="btn-mobile-logout" class="btn btn-logout-dark btn-sm">${svgIcon('logout')} <span>Log Out</span></button>
       </div>
       <div class="sidebar-backdrop ${state.mobileMenuOpen ? 'open' : ''}" id="sidebar-backdrop"></div>
       <aside class="sidebar ${state.mobileMenuOpen ? 'open' : ''}">
         <div class="sidebar-brand">
-          <div class="shield-badge" style="width:36px;height:36px;">🛡️</div>
+          <div class="shield-badge" style="width:38px;height:38px;">${svgIcon('shield', 'icon icon-lg')}</div>
           <div>
             <div class="sidebar-brand-title">Online Exam</div>
             <div class="sidebar-brand-sub">Administrator Console</div>
           </div>
         </div>
+        <div class="sidebar-section-label">Administration</div>
         <nav class="sidebar-nav">
-          <button class="nav-item ${state.adminTab === 'overview' ? 'active' : ''}" data-tab="overview">Dashboard Overview</button>
-          <button class="nav-item ${state.adminTab === 'exams' ? 'active' : ''}" data-tab="exams">Manage Exams</button>
-          <button class="nav-item ${state.adminTab === 'questions' ? 'active' : ''}" data-tab="questions">Question Bank</button>
-          <button class="nav-item ${state.adminTab === 'users' ? 'active' : ''}" data-tab="users">Student Management</button>
-          <button class="nav-item ${state.adminTab === 'results' ? 'active' : ''}" data-tab="results">Result Management</button>
+          <button class="nav-item ${state.adminTab === 'overview' ? 'active' : ''}" data-tab="overview">${svgIcon('dashboard')} <span>Dashboard Overview</span></button>
+          <button class="nav-item ${state.adminTab === 'exams' ? 'active' : ''}" data-tab="exams">${svgIcon('exams')} <span>Manage Exams</span></button>
+          <button class="nav-item ${state.adminTab === 'questions' ? 'active' : ''}" data-tab="questions">${svgIcon('questions')} <span>Question Bank</span></button>
+          <button class="nav-item ${state.adminTab === 'users' ? 'active' : ''}" data-tab="users">${svgIcon('users')} <span>Student Management</span></button>
+          <button class="nav-item ${state.adminTab === 'results' ? 'active' : ''}" data-tab="results">${svgIcon('results')} <span>Result Management</span></button>
         </nav>
         <div class="sidebar-user">
           <div class="user-chip">
@@ -627,7 +760,7 @@ function renderAdminDashboard() {
               <div class="user-chip-meta">@${esc(state.user.username)} • ADMIN</div>
             </div>
           </div>
-          <button id="btn-logout" class="btn btn-logout-dark btn-full btn-sm">Log Out</button>
+          <button id="btn-logout" class="btn btn-logout-dark btn-full btn-sm">${svgIcon('logout')} <span>Log Out</span></button>
         </div>
       </aside>
 
@@ -638,8 +771,8 @@ function renderAdminDashboard() {
             <p>${esc(subtitle)}</p>
           </div>
           <div class="topbar-actions">
-            <div class="role-pill">Signed in: ${esc(state.user.fullName)} (Administrator)</div>
-            <button id="btn-topbar-logout" class="btn btn-logout btn-sm">Log Out</button>
+            <div class="role-pill">${svgIcon('shield')} <span>${esc(state.user.fullName)} • Admin</span></div>
+            <button id="btn-topbar-logout" class="btn btn-logout btn-sm">${svgIcon('logout')} <span>Log Out</span></button>
           </div>
         </header>
         <main class="content" id="admin-content"></main>
@@ -678,25 +811,67 @@ function renderAdminDashboard() {
 }
 
 function renderAdminOverview(container) {
-  const { stats, recentResults } = state.adminOverview;
+  const { stats, recentResults, subjectBreakdown = [] } = state.adminOverview;
+  const passedCount = stats.passedCount ?? recentResults.filter((r) => r.passed).length;
+  const failedCount = stats.failedCount ?? Math.max(0, stats.totalSubmissions - passedCount);
+
   container.innerHTML = `
     <div class="kpi-grid">
-      <div class="stat-card"><span class="stat-label">Total Exams</span><span class="stat-value">${stats.totalExams}</span><span class="stat-sub">Configured assessments</span></div>
-      <div class="stat-card"><span class="stat-label">Published Exams</span><span class="stat-value">${stats.publishedExams}</span><span class="stat-sub">Available to students</span></div>
-      <div class="stat-card"><span class="stat-label">Registered Students</span><span class="stat-value">${stats.totalStudents}</span><span class="stat-sub">Active learner base</span></div>
-      <div class="stat-card"><span class="stat-label">Total Submissions</span><span class="stat-value">${stats.totalSubmissions}</span><span class="stat-sub">Completed attempts</span></div>
+      <div class="stat-card">
+        <div class="stat-top"><span class="stat-label">Total Exams</span><span class="stat-icon">${svgIcon('exams')}</span></div>
+        <span class="stat-value">${stats.totalExams}</span>
+        <span class="stat-sub">${stats.publishedExams} published • ${Math.max(0, stats.totalExams - stats.publishedExams)} draft</span>
+      </div>
+      <div class="stat-card">
+        <div class="stat-top"><span class="stat-label">Question Bank</span><span class="stat-icon">${svgIcon('questions')}</span></div>
+        <span class="stat-value">${stats.totalQuestions}</span>
+        <span class="stat-sub">Active MCQ items</span>
+      </div>
+      <div class="stat-card">
+        <div class="stat-top"><span class="stat-label">Registered Students</span><span class="stat-icon">${svgIcon('users')}</span></div>
+        <span class="stat-value">${stats.totalStudents}</span>
+        <span class="stat-sub">Verified learner accounts</span>
+      </div>
+      <div class="stat-card">
+        <div class="stat-top"><span class="stat-label">Total Submissions</span><span class="stat-icon">${svgIcon('results')}</span></div>
+        <span class="stat-value">${stats.totalSubmissions}</span>
+        <span class="stat-sub">Avg score: ${Number(stats.averagePercentage).toFixed(1)}%</span>
+      </div>
     </div>
-    <div class="kpi-grid-3">
-      <div class="stat-card"><span class="stat-label">Average Score</span><span class="stat-value">${Number(stats.averagePercentage).toFixed(1)}%</span><span class="stat-sub">Across all submissions</span></div>
-      <div class="stat-card"><span class="stat-label">Overall Pass Rate</span><span class="stat-value">${Math.round(stats.passRatePercentage)}%</span><span class="stat-sub">Passing threshold met</span></div>
-      <div class="stat-card"><span class="stat-label">Question Bank</span><span class="stat-value">${stats.totalQuestions}</span><span class="stat-sub">Multiple-choice items</span></div>
+
+    <div class="charts-grid">
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Subject Performance Overview</h2>
+            <p class="card-subtitle">Real average score percentage across submitted examinations by subject</p>
+          </div>
+          <span class="badge badge-info">${svgIcon('chart')} Live Data</span>
+        </div>
+        ${renderSubjectBarChart(subjectBreakdown, 'No examination submissions recorded yet.')}
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Outcome Distribution</h2>
+            <p class="card-subtitle">Overall pass vs fail ratio</p>
+          </div>
+          <span class="badge badge-success">${svgIcon('award')} ${Math.round(stats.passRatePercentage)}% Pass</span>
+        </div>
+        ${renderPassFailDonut(passedCount, failedCount, stats.passRatePercentage, 'No graded submissions yet.')}
+      </div>
     </div>
+
     <div class="card">
       <div class="card-header">
-        <h2 class="card-title">Recent Examination Submissions</h2>
+        <div>
+          <h2 class="card-title">Recent Examination Submissions</h2>
+          <p class="card-subtitle">Latest student attempts with instant breakdown</p>
+        </div>
         <div class="toolbar-group">
-          <button class="btn btn-primary btn-sm" id="ov-go-exams">Manage Exams</button>
-          <button class="btn btn-soft btn-sm" id="ov-go-results">All Results</button>
+          <button class="btn btn-primary btn-sm" id="ov-go-exams">${svgIcon('exams')} <span>Manage Exams</span></button>
+          <button class="btn btn-soft btn-sm" id="ov-go-results">${svgIcon('results')} <span>All Results</span></button>
         </div>
       </div>
       <div class="table-wrap">
@@ -705,11 +880,11 @@ function renderAdminOverview(container) {
           <tbody>
             ${recentResults.length === 0 ? '<tr><td colspan="7">No submissions yet.</td></tr>' : recentResults.map((r) => `
               <tr>
-                <td>${esc(r.studentName)}</td>
+                <td><strong>${esc(r.studentName)}</strong></td>
                 <td>${esc(r.studentUsn || '—')}</td>
                 <td>${esc(r.examTitle)}</td>
                 <td>${r.score} / ${r.totalMarks}</td>
-                <td>${Number(r.percentage).toFixed(1)}%</td>
+                <td>${renderPctCell(r.percentage)}</td>
                 <td><span class="badge ${r.passed ? 'badge-success' : 'badge-danger'}">${r.passed ? 'PASSED' : 'FAILED'}</span></td>
                 <td>${esc(fmtDate(r.submittedAt))}</td>
               </tr>
@@ -724,12 +899,23 @@ function renderAdminOverview(container) {
 }
 
 function renderAdminExams(container) {
+  const pubCount = state.adminExams.filter((e) => e.published).length;
+  const draftCount = state.adminExams.length - pubCount;
+  const totalQs = state.adminExams.reduce((sum, e) => sum + (Number(e.questionCount) || 0), 0);
+  const totalAttempts = state.adminExams.reduce((sum, e) => sum + (Number(e.attemptCount) || 0), 0);
+
   container.innerHTML = `
+    <div class="kpi-grid">
+      <div class="stat-card"><div class="stat-top"><span class="stat-label">Total Exams</span><span class="stat-icon">${svgIcon('exams')}</span></div><span class="stat-value">${state.adminExams.length}</span></div>
+      <div class="stat-card"><div class="stat-top"><span class="stat-label">Published</span><span class="stat-icon">${svgIcon('check')}</span></div><span class="stat-value">${pubCount}</span></div>
+      <div class="stat-card"><div class="stat-top"><span class="stat-label">Drafts</span><span class="stat-icon">${svgIcon('clock')}</span></div><span class="stat-value">${draftCount}</span></div>
+      <div class="stat-card"><div class="stat-top"><span class="stat-label">Total Attempts</span><span class="stat-icon">${svgIcon('users')}</span></div><span class="stat-value">${totalAttempts}</span><span class="stat-sub">${totalQs} total questions</span></div>
+    </div>
     <div class="toolbar">
       <div class="toolbar-group"><strong>All Examinations (${state.adminExams.length})</strong></div>
       <div class="toolbar-group">
-        <button class="btn btn-primary" id="btn-new-exam">+ Create Exam</button>
-        <button class="btn btn-outline" id="btn-refresh-exams">Refresh</button>
+        <button class="btn btn-primary" id="btn-new-exam">${svgIcon('plus')} <span>Create Exam</span></button>
+        <button class="btn btn-outline" id="btn-refresh-exams">${svgIcon('refresh')} <span>Refresh</span></button>
       </div>
     </div>
     <div class="card">
@@ -741,7 +927,7 @@ function renderAdminExams(container) {
               <tr>
                 <td>${ex.id}</td>
                 <td><strong>${esc(ex.title)}</strong></td>
-                <td>${esc(ex.subject)}</td>
+                <td><span class="meta-chip">${esc(ex.subject)}</span></td>
                 <td>${ex.durationMinutes} min</td>
                 <td>${ex.questionCount}</td>
                 <td>${ex.totalMarks} / ${ex.passingMarks}</td>
@@ -879,22 +1065,28 @@ function renderAdminQuestions(container) {
         ${currentExam ? `<span class="badge badge-info">Total Marks: ${currentExam.totalMarks}</span>` : ''}
       </div>
       <div class="toolbar-group">
-        <button class="btn btn-soft" id="btn-bulk-q" ${!currentExam ? 'disabled' : ''}>Bulk Import</button>
-        <button class="btn btn-primary" id="btn-add-q" ${!currentExam ? 'disabled' : ''}>+ Add Question</button>
+        <button class="btn btn-soft" id="btn-bulk-q" ${!currentExam ? 'disabled' : ''}>${svgIcon('upload')} <span>Bulk Import</span></button>
+        <button class="btn btn-primary" id="btn-add-q" ${!currentExam ? 'disabled' : ''}>${svgIcon('plus')} <span>Add Question</span></button>
       </div>
     </div>
     <div class="card">
       <div class="table-wrap">
         <table>
-          <thead><tr><th>#</th><th>Question</th><th>Options (A / B / C / D)</th><th>Correct</th><th>Marks</th><th>Actions</th></tr></thead>
+          <thead><tr><th>#</th><th>Question</th><th>Answer Choices (Correct Highlighted)</th><th>Marks</th><th>Actions</th></tr></thead>
           <tbody>
-            ${pageItems.length === 0 ? '<tr><td colspan="6">No matching questions in this examination.</td></tr>' : pageItems.map(({ q, num }) => `
+            ${pageItems.length === 0 ? '<tr><td colspan="5">No matching questions in this examination.</td></tr>' : pageItems.map(({ q, num }) => `
               <tr>
-                <td>${num}</td>
-                <td style="max-width:300px;"><strong>${esc(q.questionText)}</strong></td>
-                <td style="font-size:12px;">A: ${esc(q.optionA)}<br/>B: ${esc(q.optionB)}<br/>C: ${esc(q.optionC)}<br/>D: ${esc(q.optionD)}</td>
-                <td><span class="badge badge-success">${esc(q.correctOption)}</span></td>
-                <td>${q.marks}</td>
+                <td><strong>${num}</strong></td>
+                <td style="max-width:320px;">
+                  <strong>${esc(q.questionText)}</strong>
+                  ${q.explanation ? `<div style="margin-top:4px;font-size:11.5px;color:var(--text-muted);">${esc(q.explanation)}</div>` : ''}
+                </td>
+                <td>
+                  <div class="opt-list">
+                    ${['A', 'B', 'C', 'D'].map((opt) => `<div class="opt-chip ${q.correctOption === opt ? 'correct' : ''}"><strong>${opt}.</strong> ${esc(q['option' + opt])}</div>`).join('')}
+                  </div>
+                </td>
+                <td><span class="badge badge-info">${q.marks} pts</span></td>
                 <td>
                   <div class="toolbar-group">
                     <button class="btn btn-outline btn-sm" data-qedit="${q.id}">Edit</button>
@@ -1300,7 +1492,15 @@ function renderAdminResults(container) {
     return examOk && textOk;
   });
 
+  const filteredAvg = filtered.length > 0 ? filtered.reduce((s, r) => s + Number(r.percentage || 0), 0) / filtered.length : 0;
+  const filteredPassRate = filtered.length > 0 ? (filtered.filter((r) => r.passed).length * 100) / filtered.length : 0;
+
   container.innerHTML = `
+    <div class="kpi-grid-3">
+      <div class="stat-card"><div class="stat-top"><span class="stat-label">Matching Submissions</span><span class="stat-icon">${svgIcon('results')}</span></div><span class="stat-value">${filtered.length}</span></div>
+      <div class="stat-card"><div class="stat-top"><span class="stat-label">Filtered Average Score</span><span class="stat-icon">${svgIcon('chart')}</span></div><span class="stat-value">${filteredAvg.toFixed(1)}%</span></div>
+      <div class="stat-card"><div class="stat-top"><span class="stat-label">Filtered Pass Rate</span><span class="stat-icon">${svgIcon('award')}</span></div><span class="stat-value">${Math.round(filteredPassRate)}%</span></div>
+    </div>
     <div class="toolbar">
       <div class="toolbar-group">
         <strong>Exam:</strong>
@@ -1311,8 +1511,8 @@ function renderAdminResults(container) {
         <input id="res-search" class="input" style="width:230px;" value="${esc(state.adminResultSearch)}" placeholder="Search student, USN, or exam..." />
       </div>
       <div class="toolbar-group">
-        <a class="btn btn-soft" href="/api/admin/results/csv">Export CSV</a>
-        <button class="btn btn-outline" id="btn-refresh-res">Refresh</button>
+        <a class="btn btn-soft" href="/api/admin/results/csv">${svgIcon('download')} <span>Export CSV</span></a>
+        <button class="btn btn-outline" id="btn-refresh-res">${svgIcon('refresh')} <span>Refresh</span></button>
       </div>
     </div>
     <div class="card">
@@ -1323,12 +1523,12 @@ function renderAdminResults(container) {
             ${filtered.length === 0 ? '<tr><td colspan="11">No results match your filter.</td></tr>' : filtered.map((r) => `
               <tr>
                 <td>${r.id}</td>
-                <td>${esc(r.studentName)}</td>
+                <td><strong>${esc(r.studentName)}</strong></td>
                 <td>${esc(r.studentUsn || '—')}</td>
                 <td>${esc(r.studentUsername)}</td>
                 <td>${esc(r.examTitle)}</td>
                 <td>${r.score} / ${r.totalMarks}</td>
-                <td>${Number(r.percentage).toFixed(1)}%</td>
+                <td>${renderPctCell(r.percentage)}</td>
                 <td><span class="badge ${r.passed ? 'badge-success' : 'badge-danger'}">${r.passed ? 'PASSED' : 'FAILED'}</span></td>
                 <td>${fmtTime(r.timeTakenSeconds)}</td>
                 <td>${esc(fmtDate(r.submittedAt))}</td>
@@ -1421,25 +1621,26 @@ function renderStudentDashboard() {
     <div class="app-shell">
       <div class="mobile-bar">
         <div style="display:flex;align-items:center;gap:10px;">
-          <button type="button" id="btn-mobile-menu" class="btn btn-outline btn-sm" style="background:rgba(255,255,255,0.12);color:#fff;border-color:rgba(255,255,255,0.25);">☰ Menu</button>
+          <button type="button" id="btn-mobile-menu" class="btn btn-outline btn-sm" style="background:rgba(255,255,255,0.12);color:#fff;border-color:rgba(255,255,255,0.25);">${svgIcon('menu')} <span>Menu</span></button>
           <strong>Online Exam</strong>
         </div>
-        <button type="button" id="btn-mobile-logout" class="btn btn-logout-dark btn-sm">Log Out</button>
+        <button type="button" id="btn-mobile-logout" class="btn btn-logout-dark btn-sm">${svgIcon('logout')} <span>Log Out</span></button>
       </div>
       <div class="sidebar-backdrop ${state.mobileMenuOpen ? 'open' : ''}" id="sidebar-backdrop"></div>
       <aside class="sidebar ${state.mobileMenuOpen ? 'open' : ''}">
         <div class="sidebar-brand">
-          <div class="shield-badge" style="width:36px;height:36px;">🎓</div>
+          <div class="shield-badge" style="width:38px;height:38px;">${svgIcon('grad', 'icon icon-lg')}</div>
           <div>
             <div class="sidebar-brand-title">Online Exam</div>
             <div class="sidebar-brand-sub">Student Portal</div>
           </div>
         </div>
+        <div class="sidebar-section-label">Student Workspace</div>
         <nav class="sidebar-nav">
-          <button class="nav-item ${state.studentTab === 'overview' ? 'active' : ''}" data-stab="overview">Dashboard</button>
-          <button class="nav-item ${state.studentTab === 'exams' ? 'active' : ''}" data-stab="exams">Available Exams</button>
-          <button class="nav-item ${state.studentTab === 'results' ? 'active' : ''}" data-stab="results">My Results</button>
-          <button class="nav-item ${state.studentTab === 'profile' ? 'active' : ''}" data-stab="profile">My Profile</button>
+          <button class="nav-item ${state.studentTab === 'overview' ? 'active' : ''}" data-stab="overview">${svgIcon('dashboard')} <span>Dashboard</span></button>
+          <button class="nav-item ${state.studentTab === 'exams' ? 'active' : ''}" data-stab="exams">${svgIcon('exams')} <span>Available Exams</span></button>
+          <button class="nav-item ${state.studentTab === 'results' ? 'active' : ''}" data-stab="results">${svgIcon('results')} <span>My Results</span></button>
+          <button class="nav-item ${state.studentTab === 'profile' ? 'active' : ''}" data-stab="profile">${svgIcon('profile')} <span>My Profile</span></button>
         </nav>
         <div class="sidebar-user">
           <div class="user-chip">
@@ -1449,7 +1650,7 @@ function renderStudentDashboard() {
               <div class="user-chip-meta">${esc(state.user.usn || '@' + state.user.username)} • STUDENT</div>
             </div>
           </div>
-          <button id="btn-logout" class="btn btn-logout-dark btn-full btn-sm">Log Out</button>
+          <button id="btn-logout" class="btn btn-logout-dark btn-full btn-sm">${svgIcon('logout')} <span>Log Out</span></button>
         </div>
       </aside>
 
@@ -1460,8 +1661,8 @@ function renderStudentDashboard() {
             <p>${esc(subtitle)}</p>
           </div>
           <div class="topbar-actions">
-            <div class="role-pill">Signed in: ${esc(state.user.fullName)}${state.user.usn ? ` • USN: ${esc(state.user.usn)}` : ''}</div>
-            <button id="btn-topbar-logout" class="btn btn-logout btn-sm">Log Out</button>
+            <div class="role-pill">${svgIcon('grad')} <span>${esc(state.user.fullName)}${state.user.usn ? ` • ${esc(state.user.usn)}` : ''}</span></div>
+            <button id="btn-topbar-logout" class="btn btn-logout btn-sm">${svgIcon('logout')} <span>Log Out</span></button>
           </div>
         </header>
         <main class="content" id="student-content"></main>
@@ -1500,26 +1701,76 @@ function renderStudentDashboard() {
 
 function renderStudentOverview(container) {
   const { stats, recentResults } = state.studentOverview;
+  const passedCount = stats.passedCount ?? recentResults.filter((r) => r.passed).length;
+  const failedCount = stats.failedCount ?? Math.max(0, stats.totalSubmissions - passedCount);
+
   container.innerHTML = `
     <div class="kpi-grid">
-      <div class="stat-card"><span class="stat-label">Available Exams</span><span class="stat-value">${stats.publishedExams}</span><span class="stat-sub">Ready to attempt</span></div>
-      <div class="stat-card"><span class="stat-label">Completed Exams</span><span class="stat-value">${stats.totalSubmissions}</span><span class="stat-sub">Total submissions</span></div>
-      <div class="stat-card"><span class="stat-label">Average Score</span><span class="stat-value">${Number(stats.averagePercentage).toFixed(1)}%</span><span class="stat-sub">Overall average</span></div>
-      <div class="stat-card"><span class="stat-label">Pass Rate</span><span class="stat-value">${Math.round(stats.passRatePercentage)}%</span><span class="stat-sub">Passed attempts</span></div>
+      <div class="stat-card">
+        <div class="stat-top"><span class="stat-label">Available Exams</span><span class="stat-icon">${svgIcon('exams')}</span></div>
+        <span class="stat-value">${stats.publishedExams}</span>
+        <span class="stat-sub">Ready to attempt</span>
+      </div>
+      <div class="stat-card">
+        <div class="stat-top"><span class="stat-label">Completed Exams</span><span class="stat-icon">${svgIcon('check')}</span></div>
+        <span class="stat-value">${stats.totalSubmissions}</span>
+        <span class="stat-sub">Submitted attempts</span>
+      </div>
+      <div class="stat-card">
+        <div class="stat-top"><span class="stat-label">Average Score</span><span class="stat-icon">${svgIcon('chart')}</span></div>
+        <span class="stat-value">${Number(stats.averagePercentage).toFixed(1)}%</span>
+        <span class="stat-sub">Across all attempts</span>
+      </div>
+      <div class="stat-card">
+        <div class="stat-top"><span class="stat-label">Pass Rate</span><span class="stat-icon">${svgIcon('award')}</span></div>
+        <span class="stat-value">${Math.round(stats.passRatePercentage)}%</span>
+        <span class="stat-sub">Exams cleared</span>
+      </div>
     </div>
+
     <div class="cta-banner">
       <div>
         <h2>Welcome back, ${esc(state.user.fullName)}!</h2>
-        <p>Browse available examinations, review previous results, or manage your profile.</p>
+        <p>Launch a timed examination, inspect question-by-question answers, or update your USN &amp; password.</p>
       </div>
       <div class="cta-actions">
-        <button class="btn btn-accent" id="cta-exams">Available Exams</button>
-        <button class="btn btn-soft" id="cta-results">Previous Results</button>
-        <button class="btn btn-outline" id="cta-profile">My Profile</button>
+        <button class="btn btn-accent" id="cta-exams">${svgIcon('exams')} <span>Available Exams</span></button>
+        <button class="btn btn-soft" id="cta-results">${svgIcon('results')} <span>Previous Results</span></button>
+        <button class="btn btn-outline" id="cta-profile">${svgIcon('profile')} <span>My Profile</span></button>
       </div>
     </div>
+
+    <div class="charts-grid">
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Recent Score Progression</h2>
+            <p class="card-subtitle">Your chronological percentage trend across completed exams</p>
+          </div>
+          <span class="badge badge-info">${svgIcon('chart')} Score Trend</span>
+        </div>
+        ${renderScoreTrendChart(recentResults, 'Attempt your first examination to visualize your score progression.')}
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">My Pass / Fail Breakdown</h2>
+            <p class="card-subtitle">Outcome summary of submitted attempts</p>
+          </div>
+          <span class="badge badge-success">${svgIcon('award')} ${Math.round(stats.passRatePercentage)}% Pass</span>
+        </div>
+        ${renderPassFailDonut(passedCount, failedCount, stats.passRatePercentage, 'No completed attempts yet.')}
+      </div>
+    </div>
+
     <div class="card">
-      <div class="card-header"><h2 class="card-title">My Recent Examination Results</h2></div>
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">My Recent Examination Results</h2>
+          <p class="card-subtitle">Review your scores and detailed question explanations</p>
+        </div>
+      </div>
       <div class="table-wrap">
         <table>
           <thead><tr><th>Exam Title</th><th>Subject</th><th>Score</th><th>Percentage</th><th>Status</th><th>Time Taken</th><th>Submitted At</th><th>Action</th></tr></thead>
@@ -1527,13 +1778,13 @@ function renderStudentOverview(container) {
             ${recentResults.length === 0 ? '<tr><td colspan="8">You have not attempted any examinations yet.</td></tr>' : recentResults.map((r) => `
               <tr>
                 <td><strong>${esc(r.examTitle)}</strong></td>
-                <td>${esc(r.subject)}</td>
+                <td><span class="meta-chip">${esc(r.subject)}</span></td>
                 <td>${r.score} / ${r.totalMarks}</td>
-                <td>${Number(r.percentage).toFixed(1)}%</td>
+                <td>${renderPctCell(r.percentage)}</td>
                 <td><span class="badge ${r.passed ? 'badge-success' : 'badge-danger'}">${r.passed ? 'PASSED' : 'FAILED'}</span></td>
                 <td>${fmtTime(r.timeTakenSeconds)}</td>
                 <td>${esc(fmtDate(r.submittedAt))}</td>
-                <td><button class="btn btn-soft btn-sm" data-breakdown="${r.id}">Answer Breakdown</button></td>
+                <td><button class="btn btn-soft btn-sm" data-breakdown="${r.id}">Breakdown</button></td>
               </tr>
             `).join('')}
           </tbody>
@@ -1723,48 +1974,62 @@ function renderExamSession() {
   const selected = s.answers[q.id] || s.answers[String(q.id)] || null;
   const isFlagged = s.flagged.has(q.id);
   const answeredCount = Object.keys(s.answers).length;
+  const progressPct = s.questions.length > 0 ? Math.round((answeredCount * 100) / s.questions.length) : 0;
 
   document.getElementById('app').innerHTML = `
     <div class="exam-session-shell">
       <header class="exam-session-header">
         <div>
-          <div style="font-size:12px;color:var(--blue-sky);font-weight:700;">${esc(s.exam.subject)} • ${esc(state.user.fullName)}${state.user.usn ? ` (${esc(state.user.usn)})` : ''}</div>
-          <div style="font-size:18px;font-weight:800;">${esc(s.exam.title)}</div>
+          <div style="font-size:12px;color:#93C5FD;font-weight:700;">${esc(s.exam.subject)} • ${esc(state.user.fullName)}${state.user.usn ? ` (${esc(state.user.usn)})` : ''}</div>
+          <div style="font-size:18px;font-weight:800;letter-spacing:-0.015em;">${esc(s.exam.title)}</div>
         </div>
         <div class="toolbar-group">
           <div id="exam-timer-pill" class="timer-pill ${s.remainingSeconds <= 60 ? 'urgent' : ''}">${fmtTime(s.remainingSeconds)}</div>
-          <button id="btn-submit-exam" class="btn btn-success">Submit Exam</button>
-          <button id="btn-exam-logout" class="btn btn-logout-dark btn-sm">Log Out</button>
+          <button id="btn-submit-exam" class="btn btn-success">${svgIcon('check')} <span>Submit Exam</span></button>
+          <button id="btn-exam-logout" class="btn btn-logout-dark btn-sm">${svgIcon('logout')} <span>Log Out</span></button>
         </div>
       </header>
+      <div class="exam-progress-bar" aria-hidden="true">
+        <div class="exam-progress-fill" style="width:${progressPct}%"></div>
+      </div>
 
       <div class="exam-session-body">
         <div class="card">
           <div class="card-header">
-            <span class="badge badge-info">Question ${s.currentIndex + 1} of ${s.questions.length} (${q.marks} Marks)</span>
-            <button type="button" id="btn-flag-q" class="btn ${isFlagged ? 'btn-soft' : 'btn-outline'} btn-sm">${isFlagged ? '★ Flagged for Review' : '☆ Flag for Review'}</button>
+            <span class="badge badge-info">Question ${s.currentIndex + 1} of ${s.questions.length} • ${q.marks} Marks</span>
+            <button type="button" id="btn-flag-q" class="btn ${isFlagged ? 'btn-soft' : 'btn-outline'} btn-sm">${svgIcon('flag')} <span>${isFlagged ? 'Flagged for Review' : 'Flag for Review'}</span></button>
           </div>
-          <h2 style="margin:0 0 18px;font-size:17px;line-height:1.5;color:var(--navy-dark);">${esc(q.questionText)}</h2>
+          <h2 style="margin:0 0 20px;font-size:17px;line-height:1.55;color:var(--navy-dark);">${esc(q.questionText)}</h2>
 
           <div role="radiogroup" aria-label="Answer choices">
             ${['A', 'B', 'C', 'D'].map((opt) => `
               <button type="button" role="radio" aria-checked="${selected === opt ? 'true' : 'false'}" class="option-item ${selected === opt ? 'selected' : ''}" data-opt="${opt}">
-                <strong>${opt}.</strong>
+                <span class="opt-key">${opt}</span>
                 <span>${esc(q['option' + opt])}</span>
               </button>
             `).join('')}
           </div>
 
-          <div style="display:flex;justify-content:space-between;margin-top:18px;gap:8px;flex-wrap:wrap;">
+          <div style="display:flex;justify-content:space-between;margin-top:20px;gap:8px;flex-wrap:wrap;">
             <button type="button" id="btn-prev-q" class="btn btn-outline" ${s.currentIndex === 0 ? 'disabled' : ''}>← Previous</button>
             <button type="button" id="btn-clear-q" class="btn btn-outline btn-sm">Clear Selection</button>
             <button type="button" id="btn-next-q" class="btn btn-primary" ${s.currentIndex >= s.questions.length - 1 ? 'disabled' : ''}>Next →</button>
           </div>
+
+          <div class="kbd-hint-row">
+            <span>Shortcuts:</span>
+            <span><kbd>A–D</kbd> or <kbd>1–4</kbd> Select</span>
+            <span><kbd>←</kbd> <kbd>→</kbd> Navigate</span>
+            <span><kbd>F</kbd> Flag</span>
+          </div>
         </div>
 
         <aside class="card">
-          <h3 style="margin:0 0 6px;color:var(--navy-dark);">Question Navigator</h3>
-          <div style="font-size:12px;color:var(--text-secondary);">Answered: ${answeredCount} / ${s.questions.length}</div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+            <h3 style="margin:0;color:var(--navy-dark);font-size:15px;">Question Navigator</h3>
+            <span class="badge badge-info">${answeredCount}/${s.questions.length}</span>
+          </div>
+          <div style="font-size:12px;color:var(--text-secondary);">Auto-saved continuously to server</div>
           <div class="nav-grid">
             ${s.questions.map((item, idx) => {
               const cls = [
@@ -1776,7 +2041,7 @@ function renderExamSession() {
               return `<button type="button" class="${cls}" data-nav="${idx}" aria-label="Question ${idx + 1}">${idx + 1}</button>`;
             }).join('')}
           </div>
-          <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px;font-size:11.5px;color:var(--text-secondary);">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;font-size:11.5px;color:var(--text-secondary);">
             <span><span class="badge badge-success">■</span> Answered</span>
             <span><span class="badge badge-warning">★</span> Flagged</span>
             <span><span class="badge badge-info">□</span> Current</span>
@@ -1892,8 +2157,15 @@ function renderStudentResults(container) {
     const textOk = !q || r.examTitle.toLowerCase().includes(q) || r.subject.toLowerCase().includes(q);
     return statusOk && textOk;
   });
+  const avgPct = filtered.length > 0 ? filtered.reduce((s, r) => s + Number(r.percentage || 0), 0) / filtered.length : 0;
+  const passedCnt = filtered.filter((r) => r.passed).length;
 
   container.innerHTML = `
+    <div class="kpi-grid-3">
+      <div class="stat-card"><div class="stat-top"><span class="stat-label">Matching Attempts</span><span class="stat-icon">${svgIcon('results')}</span></div><span class="stat-value">${filtered.length}</span></div>
+      <div class="stat-card"><div class="stat-top"><span class="stat-label">Average Score</span><span class="stat-icon">${svgIcon('chart')}</span></div><span class="stat-value">${avgPct.toFixed(1)}%</span></div>
+      <div class="stat-card"><div class="stat-top"><span class="stat-label">Passed Attempts</span><span class="stat-icon">${svgIcon('award')}</span></div><span class="stat-value">${passedCnt}</span></div>
+    </div>
     <div class="toolbar">
       <div class="toolbar-group">
         <strong>Filter:</strong>
@@ -1905,7 +2177,7 @@ function renderStudentResults(container) {
         <input id="stu-res-search" class="input" style="width:220px;" value="${esc(state.studentResultSearch)}" placeholder="Search exam or subject..." />
       </div>
       <div class="toolbar-group">
-        <button class="btn btn-outline btn-sm" id="btn-ref-myres">Refresh</button>
+        <button class="btn btn-outline btn-sm" id="btn-ref-myres">${svgIcon('refresh')} <span>Refresh</span></button>
       </div>
     </div>
     <div class="card">
@@ -1917,9 +2189,9 @@ function renderStudentResults(container) {
               <tr>
                 <td>${r.id}</td>
                 <td><strong>${esc(r.examTitle)}</strong></td>
-                <td>${esc(r.subject)}</td>
+                <td><span class="meta-chip">${esc(r.subject)}</span></td>
                 <td>${r.score} / ${r.totalMarks}</td>
-                <td>${Number(r.percentage).toFixed(1)}%</td>
+                <td>${renderPctCell(r.percentage)}</td>
                 <td>${r.correctCount} ✓ / ${r.wrongCount} ✗ / ${r.unansweredCount} —</td>
                 <td><span class="badge ${r.passed ? 'badge-success' : 'badge-danger'}">${r.passed ? 'PASSED' : 'FAILED'}</span></td>
                 <td>${fmtTime(r.timeTakenSeconds)}</td>
@@ -1954,27 +2226,52 @@ function renderStudentProfile(container) {
   const u = state.user;
   const needsPassSetup = Boolean(u.needsPasswordSetup);
   container.innerHTML = `
-    <div class="grid-2" style="gap:20px;align-items:start;">
+    <div class="profile-hero">
+      <div class="profile-identity">
+        <div class="avatar-lg">${esc(initials(u))}</div>
+        <div>
+          <h2 style="margin:0 0 4px;font-size:19px;color:var(--navy-dark);">${esc(u.fullName)}</h2>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:12.5px;color:var(--text-secondary);">
+            <span>${esc(u.email)}</span>
+            <span class="badge badge-info">${u.usn ? `USN: ${esc(u.usn)}` : 'USN Pending'}</span>
+            <span class="badge badge-success">ACTIVE STUDENT</span>
+          </div>
+        </div>
+      </div>
+      <div class="toolbar-group">
+        <button type="button" id="btn-hero-exams" class="btn btn-soft btn-sm">${svgIcon('exams')} <span>Available Exams</span></button>
+      </div>
+    </div>
+
+    <div class="grid-2" style="gap:18px;align-items:start;">
       <div class="card">
-        <h2 class="card-title" style="margin-bottom:4px;">Student Profile Details</h2>
-        <p style="margin:0 0 16px;font-size:12px;color:var(--text-secondary);">Update your permitted personal details below. Role and username are fixed.</p>
+        <h2 class="card-title" style="margin-bottom:4px;">Personal &amp; Academic Identity</h2>
+        <p style="margin:0 0 16px;font-size:12px;color:var(--text-secondary);">Keep your University Seat Number (USN) and contact email current.</p>
         <div id="prof-msg"></div>
         <form id="profile-form">
           <div class="field-group"><label>Full Name</label><input id="prof-name" class="input" value="${esc(u.fullName)}" required /></div>
           <div class="field-group"><label>USN (University Seat Number)</label><input id="prof-usn" class="input" value="${esc(u.usn || '')}" placeholder="e.g., 1MS22CS045" /></div>
           <div class="field-group"><label>Email Address</label><input id="prof-email" class="input" type="email" value="${esc(u.email)}" required /></div>
-          <div class="read-only-label">Username (Read-Only)</div>
-          <div class="read-only-val">${esc(u.username)}</div>
-          <div class="read-only-label">Account Role (Read-Only)</div>
-          <div class="read-only-val">Student</div>
-          <div class="read-only-label">Member Since</div>
-          <div class="read-only-val">${esc(fmtDate(u.createdAt))}</div>
-          <button type="submit" class="btn btn-primary">Save Profile Changes</button>
+          <div class="read-only-grid">
+            <div>
+              <div class="read-only-label">Username</div>
+              <div class="read-only-val">${esc(u.username)}</div>
+            </div>
+            <div>
+              <div class="read-only-label">Role</div>
+              <div class="read-only-val">Student</div>
+            </div>
+            <div>
+              <div class="read-only-label">Member Since</div>
+              <div class="read-only-val">${esc(fmtDate(u.createdAt))}</div>
+            </div>
+          </div>
+          <button type="submit" class="btn btn-primary">${svgIcon('check')} <span>Save Profile Changes</span></button>
         </form>
       </div>
 
       <div class="card">
-        <h2 class="card-title" style="margin-bottom:16px;">${needsPassSetup ? 'Set Account Password' : 'Change Password'}</h2>
+        <h2 class="card-title" style="margin-bottom:16px;">${needsPassSetup ? 'Set Account Password' : 'Password &amp; Session Security'}</h2>
         <div id="pass-msg"></div>
         <form id="password-form">
           ${needsPassSetup
@@ -1982,18 +2279,20 @@ function renderStudentProfile(container) {
             : '<div class="field-group"><label>Current Password</label><input id="cp-current" class="input" type="password" required /></div>'}
           <div class="field-group"><label>New Password (min 6 chars)</label><input id="cp-new" class="input" type="password" required /></div>
           <div class="field-group"><label>Confirm New Password</label><input id="cp-confirm" class="input" type="password" required /></div>
-          <button type="submit" class="btn btn-soft">${needsPassSetup ? 'Set Password' : 'Update Password'}</button>
+          <button type="submit" class="btn btn-soft">${svgIcon('lock')} <span>${needsPassSetup ? 'Set Password' : 'Update Password'}</span></button>
         </form>
         <div style="border-top:1px solid var(--border-subtle);margin-top:20px;padding-top:16px;display:flex;justify-content:space-between;align-items:center;gap:12px;">
           <div>
-            <strong style="color:var(--navy-dark);">Account Session</strong>
-            <div style="font-size:12px;color:var(--text-secondary);">End your current session safely.</div>
+            <strong style="color:var(--navy-dark);">Active Session</strong>
+            <div style="font-size:12px;color:var(--text-secondary);">Log out and revoke current browser cookie immediately.</div>
           </div>
-          <button type="button" id="btn-profile-logout" class="btn btn-logout">Log Out</button>
+          <button type="button" id="btn-profile-logout" class="btn btn-logout">${svgIcon('logout')} <span>Log Out</span></button>
         </div>
       </div>
     </div>
   `;
+
+  document.getElementById('btn-hero-exams').onclick = () => switchStudentTab('exams');
 
   document.getElementById('profile-form').onsubmit = async (e) => {
     e.preventDefault();

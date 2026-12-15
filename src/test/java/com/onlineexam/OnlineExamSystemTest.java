@@ -548,4 +548,45 @@ class OnlineExamSystemTest {
         assertThrows(IllegalArgumentException.class, () ->
                 authService.login("admin@examportal.edu", "admin123", Role.ADMIN));
     }
+
+    @Test
+    void submitExamValidatesOptionsClampsDurationAndUsesAuthoritativeDbQuestions() throws Exception {
+        User admin = authService.login("trishulbyneravana123@gmail.com", "J@va4all0fyou");
+        User student = authService.login("alice", "student123");
+
+        Exam created = examService.createExam(
+                "Backend Validation Exam", "Security", "Validates options and duration bounds",
+                10, 10, false, admin.getId());
+        Question q1 = questionService.addQuestion(created.getId(),
+                "Select option B.", "Opt A", "Opt B", "Opt C", "Opt D", "B", 10, "B is correct.");
+        Question q2 = questionService.addQuestion(created.getId(),
+                "Select option C.", "Opt A", "Opt B", "Opt C", "Opt D", "C", 10, "C is correct.");
+        examService.setPublished(created.getId(), true);
+
+        Exam published = examService.getExamById(created.getId()).orElseThrow();
+        List<Question> dbQuestions = questionService.getQuestionsForExam(created.getId());
+
+        // Tamper local exam passingMarks & pass an invalid option "Z" plus negative/oversized duration
+        Exam spoofedLocal = new Exam();
+        spoofedLocal.setId(published.getId());
+        spoofedLocal.setPassingMarks(0);
+        spoofedLocal.setDurationMinutes(10);
+
+        Map<Integer, String> selected = new HashMap<>();
+        selected.put(q1.getId(), " b "); // valid, lowercase with spaces -> normalized to B
+        selected.put(q2.getId(), "Z");   // invalid -> treated as unanswered
+
+        ExamResult saved = resultService.submitExam(spoofedLocal, student, dbQuestions, selected, 99999);
+        assertEquals(10, saved.getScore());
+        assertEquals(20, saved.getTotalMarks());
+        assertEquals(10, saved.getPassingMarks()); // authoritative DB passing marks preserved
+        assertEquals(600, saved.getTimeTakenSeconds()); // clamped to 10 min * 60
+        assertEquals(1, saved.getCorrectCount());
+        assertEquals(0, saved.getWrongCount());
+        assertEquals(1, saved.getUnansweredCount());
+
+        List<StudentAnswer> stored = resultService.getAnswersForResult(saved.getId());
+        StudentAnswer q2Ans = stored.stream().filter(a -> a.getQuestionId() == q2.getId()).findFirst().orElseThrow();
+        assertNull(q2Ans.getSelectedOption());
+    }
 }

@@ -164,6 +164,7 @@ test('resumable exam attempt, single-attempt duplicate guard, and CSV formula es
   });
   assert.equal(prog.status, 200);
   assert.equal(prog.json.ok, true);
+  assert.equal(prog.json.expired, false);
 
   const start2 = await reqJson(`/api/exams/${singleAttemptExam.id}/start`, {
     method: 'POST',
@@ -305,6 +306,50 @@ test('resumable exam attempt, single-attempt duplicate guard, and CSV formula es
     cookie: stuCookie
   });
   assert.equal(blockedStart.status, 400);
+
+  const blockedSubmitUpcoming = await reqJson(`/api/exams/${createdExam.json.exam.id}/submit`, {
+    method: 'POST',
+    cookie: stuCookie,
+    body: { answers: {} }
+  });
+  assert.equal(blockedSubmitUpcoming.status, 400);
+
+  // Verify answer modification & saved-answer recovery when submit omits body.answers
+  await reqJson(`/api/admin/exams/${createdExam.json.exam.id}`, {
+    method: 'PUT',
+    cookie: adminCookie,
+    body: {
+      title: 'Automated Verification Exam',
+      subject: 'QA Testing',
+      durationMinutes: 45,
+      passingMarks: 6,
+      startsAt: null,
+      endsAt: null,
+      published: true,
+      allowMultipleAttempts: true
+    }
+  });
+  const sOpen = await reqJson(`/api/exams/${createdExam.json.exam.id}/start`, { method: 'POST', cookie: stuCookie });
+  assert.equal(sOpen.status, 200);
+  const qA = sOpen.json.questions[0].id;
+  await reqJson(`/api/exams/${createdExam.json.exam.id}/progress`, {
+    method: 'PUT',
+    cookie: stuCookie,
+    body: { answers: { [qA]: 'A' }, flagged: [qA] }
+  });
+  // Modify answer from A to B
+  await reqJson(`/api/exams/${createdExam.json.exam.id}/progress`, {
+    method: 'PUT',
+    cookie: stuCookie,
+    body: { answers: { [qA]: 'B' }, flagged: [] }
+  });
+  const recoveredSub = await reqJson(`/api/exams/${createdExam.json.exam.id}/submit`, {
+    method: 'POST',
+    cookie: stuCookie,
+    body: { timeTakenSeconds: 30 }
+  });
+  assert.equal(recoveredSub.status, 201);
+  assert.equal(recoveredSub.json.result.correctCount, 1);
 
   // Participation & Report & Enriched Admin Users & Filtered CSV
   const part = await reqJson(`/api/admin/exams/${singleAttemptExam.id}/participation`, { cookie: adminCookie });

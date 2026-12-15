@@ -131,6 +131,14 @@ function fmtTime(sec) {
   return `${m}:${r}`;
 }
 
+function fmtTimer(sec) {
+  const s = Math.max(0, Number(sec) || 0);
+  const h = Math.floor(s / 3600);
+  const m = String(Math.floor((s % 3600) / 60)).padStart(2, '0');
+  const r = String(s % 60).padStart(2, '0');
+  return h > 0 ? `${String(h).padStart(2, '0')}:${m}:${r}` : `${m}:${r}`;
+}
+
 function initials(user) {
   const name = (user.fullName || '').trim();
   if (!name) return (user.username || 'U').slice(0, 1).toUpperCase();
@@ -2719,29 +2727,49 @@ function renderAvailableExams(container) {
   });
 }
 
-function scheduleProgressSave() {
+function setExamSaveIndicator(text, saving = false) {
+  const el = document.getElementById('exam-save-status');
+  if (!el) return;
+  el.textContent = text;
+  el.classList.toggle('saving', saving);
+}
+
+async function flushProgressSave() {
   const s = state.examSession;
   if (!s || s.submitting) return;
-  const statusEl = document.getElementById('exam-save-status');
-  if (statusEl) statusEl.textContent = 'Saving...';
   clearTimeout(s.saveTimerId);
-  s.saveTimerId = setTimeout(async () => {
-    if (!state.examSession || state.examSession.submitting) return;
-    try {
-      await api(`/api/exams/${s.exam.id}/progress`, {
-        method: 'PUT',
-        keepalive: true,
-        body: { answers: s.answers, flagged: [...s.flagged] }
-      });
-      const t = new Date().toTimeString().slice(0, 8);
-      s.lastSavedLabel = `Saved ${t}`;
-      const el = document.getElementById('exam-save-status');
-      if (el) el.textContent = s.lastSavedLabel;
-    } catch {
-      const el = document.getElementById('exam-save-status');
-      if (el) el.textContent = 'Retrying save...';
+  s.saveTimerId = null;
+  setExamSaveIndicator('Saving...', true);
+  try {
+    const res = await api(`/api/exams/${s.exam.id}/progress`, {
+      method: 'PUT',
+      keepalive: true,
+      body: { answers: s.answers, flagged: [...s.flagged] }
+    });
+    if (res && res.expired) {
+      await submitActiveExam(true);
+      return;
     }
-  }, 350);
+    const t = new Date().toTimeString().slice(0, 8);
+    s.lastSavedLabel = `Saved ${t}`;
+    setExamSaveIndicator(s.lastSavedLabel, false);
+  } catch {
+    setExamSaveIndicator('Retrying save...', true);
+  }
+}
+
+function scheduleProgressSave(immediate = false) {
+  const s = state.examSession;
+  if (!s || s.submitting) return;
+  clearTimeout(s.saveTimerId);
+  if (immediate) {
+    flushProgressSave();
+    return;
+  }
+  setExamSaveIndicator('Auto-saving...', true);
+  s.saveTimerId = setTimeout(() => {
+    flushProgressSave();
+  }, 250);
 }
 
 let examKeyHandler = null;
@@ -2757,7 +2785,7 @@ function openExamInstructionsModal(ex) {
         <li><strong>Duration:</strong> ${ex.durationMinutes} minutes (auto-submits when timer reaches 00:00)</li>
         <li><strong>Marks:</strong> ${ex.totalMarks} total marks (${ex.passingMarks} required to pass)</li>
         <li><strong>Attempts:</strong> ${ex.allowMultipleAttempts ? 'Multiple attempts allowed' : 'Single attempt only'}</li>
-        <li><strong>Shortcuts &amp; Auto-Save:</strong> Your selections auto-save to the server. Keys <code>A–D</code> select options and <code>←</code>/<code>→</code> navigate questions.</li>
+        <li><strong>Shortcuts &amp; Auto-Save:</strong> Selections save automatically to the database. Keys <code>A–D</code> select, <code>←</code>/<code>→</code> navigate, and <code>M</code> or <code>F</code> marks for review.</li>
       </ul>
     `,
     `<button class="btn btn-outline" id="inst-cancel">Cancel</button><button class="btn btn-primary" id="inst-begin">Begin Exam Now</button>`
@@ -2778,10 +2806,12 @@ function openExamInstructionsModal(ex) {
         questions: data.questions,
         answers: attempt.answers && typeof attempt.answers === 'object' ? { ...attempt.answers } : {},
         flagged: new Set(Array.isArray(attempt.flagged) ? attempt.flagged.map(Number) : []),
+        navFilter: 'ALL',
         currentIndex: 0,
         totalSeconds,
         remainingSeconds,
         endTimestampMs,
+        lastSavedLabel: attempt.resumed ? 'Restored saved answers' : 'Auto-save active',
         submitting: false,
         saveTimerId: null,
         timerId: null
@@ -2800,8 +2830,11 @@ function openExamInstructionsModal(ex) {
         state.examSession.remainingSeconds = left;
         const timerEl = document.getElementById('exam-timer-pill');
         if (timerEl) {
-          timerEl.textContent = fmtTime(left);
-          if (left <= 60) timerEl.classList.add('urgent');
+          const timeTextEl = document.getElementById('exam-timer-text');
+          if (timeTextEl) timeTextEl.textContent = fmtTimer(left);
+          else timerEl.textContent = fmtTimer(left);
+          timerEl.classList.toggle('urgent', left <= 60);
+          timerEl.classList.toggle('warning', left > 60 && left <= 300);
         }
         if (left <= 0) {
           submitActiveExam(true);
@@ -2815,93 +2848,207 @@ function openExamInstructionsModal(ex) {
   };
 }
 
+function openSubmitConfirmationModal() {
+  const s = state.examSession;
+  if (!s || s.submitting) return;
+  const total = s.questions.length;
+  const answeredIndices = [];
+  const unansweredIndices = [];
+  const flaggedIndices = [];
+  s.questions.forEach((item, idx) => {
+    const ans = s.answers[item.id] || s.answers[String(item.id)];
+    if (ans) answeredIndices.push(idx);
+    else unansweredIndices.push(idx);
+    if (s.flagged.has(item.id)) flaggedIndices.push(idx);
+  });
+
+  openModal(
+    'Review & Submit Examination',
+    `
+      <div class="submit-summary-grid">
+        <div class="submit-stat-box"><strong>${total}</strong><span>Questions</span></div>
+        <div class="submit-stat-box"><strong>${answeredIndices.length}</strong><span>Answered</span></div>
+        <div class="submit-stat-box"><strong>${unansweredIndices.length}</strong><span>Unanswered</span></div>
+        <div class="submit-stat-box"><strong>${flaggedIndices.length}</strong><span>For Review</span></div>
+      </div>
+      ${unansweredIndices.length > 0 || flaggedIndices.length > 0
+        ? `<div class="alert alert-error" style="background:var(--warning-bg);border-color:var(--warning-border);color:var(--warning-text);">
+            <strong>Attention before submitting:</strong>
+            ${unansweredIndices.length > 0 ? `You still have <strong>${unansweredIndices.length}</strong> unanswered question(s). ` : ''}
+            ${flaggedIndices.length > 0 ? `You marked <strong>${flaggedIndices.length}</strong> question(s) for review.` : ''}
+            <div style="margin-top:8px;font-size:12px;">Click any question below to jump back and review:</div>
+            <div class="jump-pill-row">
+              ${unansweredIndices.slice(0, 10).map((idx) => `<button type="button" class="jump-pill" data-jump-q="${idx}">Q${idx + 1} (Unanswered)</button>`).join('')}
+              ${flaggedIndices.filter((idx) => !unansweredIndices.includes(idx)).slice(0, 8).map((idx) => `<button type="button" class="jump-pill" data-jump-q="${idx}">Q${idx + 1} (Review)</button>`).join('')}
+            </div>
+          </div>`
+        : `<div class="alert alert-success">All ${total} questions are answered! Time remaining: <strong>${fmtTimer(s.remainingSeconds)}</strong>.</div>`}
+      <p style="margin:0;color:var(--text-secondary);font-size:13px;">Once submitted, your responses are immediately graded and stored, and cannot be modified.</p>
+    `,
+    `<button type="button" class="btn btn-outline" id="sub-back">Back to Exam</button><button type="button" class="btn btn-success" id="sub-confirm">${svgIcon('check')} <span>Confirm &amp; Submit</span></button>`
+  );
+
+  document.querySelectorAll('[data-jump-q]').forEach((btn) => {
+    btn.onclick = () => {
+      s.currentIndex = Number(btn.dataset.jumpQ);
+      closeModal();
+      renderExamSession();
+    };
+  });
+  document.getElementById('sub-back').onclick = closeModal;
+  document.getElementById('sub-confirm').onclick = async () => {
+    const btn = document.getElementById('sub-confirm');
+    if (btn) { btn.disabled = true; btn.textContent = 'Submitting...'; }
+    closeModal();
+    await submitActiveExam(false);
+  };
+}
+
 function renderExamSession() {
   const s = state.examSession;
   if (!s) return;
   const q = s.questions[s.currentIndex];
   const selected = s.answers[q.id] || s.answers[String(q.id)] || null;
   const isFlagged = s.flagged.has(q.id);
-  const answeredCount = Object.keys(s.answers).length;
+  const answeredCount = s.questions.reduce((acc, item) => acc + ((s.answers[item.id] || s.answers[String(item.id)]) ? 1 : 0), 0);
   const unansweredCount = Math.max(0, s.questions.length - answeredCount);
   const flaggedCount = s.flagged.size;
   const progressPct = s.questions.length > 0 ? Math.round((answeredCount * 100) / s.questions.length) : 0;
+  const timerStateCls = s.remainingSeconds <= 60 ? 'urgent' : (s.remainingSeconds <= 300 ? 'warning' : '');
+  const navFilter = s.navFilter || 'ALL';
+  const isLastQuestion = s.currentIndex >= s.questions.length - 1;
+
+  const filteredNavItems = s.questions
+    .map((item, idx) => ({ item, idx, ans: Boolean(s.answers[item.id] || s.answers[String(item.id)]), flag: s.flagged.has(item.id) }))
+    .filter((entry) => {
+      if (navFilter === 'UNANSWERED') return !entry.ans;
+      if (navFilter === 'ANSWERED') return entry.ans;
+      if (navFilter === 'REVIEW') return entry.flag;
+      return true;
+    });
 
   document.getElementById('app').innerHTML = `
     <div class="exam-session-shell">
       <header class="exam-session-header">
-        <div>
-          <div style="font-size:12px;color:#93C5FD;font-weight:700;">${esc(s.exam.subject)} • ${esc(state.user.fullName)}${state.user.usn ? ` (${esc(state.user.usn)})` : ''}</div>
-          <div style="font-size:18px;font-weight:800;letter-spacing:-0.015em;">${esc(s.exam.title)}</div>
+        <div class="exam-title-group">
+          <div class="exam-meta-line">
+            <span>${esc(s.exam.subject)}</span>
+            <span>•</span>
+            <span>${esc(state.user.fullName)}${state.user.usn ? ` (${esc(state.user.usn)})` : ''}</span>
+            <span class="exam-save-pill" id="exam-save-status">${esc(s.lastSavedLabel || 'Auto-save ready')}</span>
+          </div>
+          <div class="exam-main-title">${esc(s.exam.title)}</div>
         </div>
         <div class="toolbar-group">
-          <div id="exam-timer-pill" class="timer-pill ${s.remainingSeconds <= 60 ? 'urgent' : ''}">${fmtTime(s.remainingSeconds)}</div>
-          <button id="btn-submit-exam" class="btn btn-success">${svgIcon('check')} <span>Submit Exam</span></button>
-          <button id="btn-exam-logout" class="btn btn-logout-dark btn-sm">${svgIcon('logout')} <span>Log Out</span></button>
+          <div id="exam-timer-pill" class="timer-pill ${timerStateCls}" aria-live="polite" title="Time remaining">
+            ${svgIcon('clock')}
+            <span id="exam-timer-text" class="tabular-nums">${fmtTimer(s.remainingSeconds)}</span>
+          </div>
+          <button type="button" id="btn-exam-fullscreen" class="btn btn-outline btn-sm" style="background:rgba(255,255,255,0.08);color:#fff;border-color:rgba(147,197,253,0.3);">${document.fullscreenElement ? 'Exit Full Screen' : 'Focus Mode'}</button>
+          <button type="button" id="btn-submit-exam" class="btn btn-success">${svgIcon('check')} <span>Submit Exam</span></button>
+          <button type="button" id="btn-exam-logout" class="btn btn-logout-dark btn-sm">${svgIcon('logout')} <span>Exit</span></button>
         </div>
       </header>
-      <div class="exam-progress-bar" aria-hidden="true">
+      <div class="exam-progress-bar" aria-label="Completion progress ${progressPct}%">
         <div class="exam-progress-fill" style="width:${progressPct}%"></div>
       </div>
 
-      <div class="exam-session-body">
-        <div class="card">
-          <div class="card-header">
-            <span class="badge badge-info">Question ${s.currentIndex + 1} of ${s.questions.length} • ${q.marks} Marks</span>
-            <button type="button" id="btn-flag-q" class="btn ${isFlagged ? 'btn-soft' : 'btn-outline'} btn-sm">${svgIcon('flag')} <span>${isFlagged ? 'Flagged for Review' : 'Flag for Review'}</span></button>
+      <main class="exam-session-body">
+        <section class="card exam-question-card" aria-label="Active question workspace">
+          <div class="exam-q-head">
+            <div class="exam-q-badges">
+              <span class="badge badge-info">Question ${s.currentIndex + 1} of ${s.questions.length}</span>
+              <span class="meta-chip">${q.marks} Mark${q.marks === 1 ? '' : 's'}</span>
+              <span class="badge ${selected ? 'badge-success' : 'badge-warning'}">${selected ? `Answered (${selected})` : 'Unanswered'}</span>
+              ${isFlagged ? `<span class="badge badge-warning">${svgIcon('flag')} Marked for Review</span>` : ''}
+            </div>
+            <button type="button" id="btn-flag-q" class="btn ${isFlagged ? 'btn-soft' : 'btn-outline'} btn-sm">${svgIcon('flag')} <span>${isFlagged ? 'Marked for Review' : 'Mark for Review'}</span></button>
           </div>
-          <h2 style="margin:0 0 20px;font-size:17px;line-height:1.55;color:var(--navy-dark);">${esc(q.questionText)}</h2>
+
+          <h2 class="exam-question-text">${esc(q.questionText)}</h2>
 
           <div role="radiogroup" aria-label="Answer choices">
-            ${['A', 'B', 'C', 'D'].map((opt) => `
-              <button type="button" role="radio" aria-checked="${selected === opt ? 'true' : 'false'}" class="option-item ${selected === opt ? 'selected' : ''}" data-opt="${opt}">
-                <span class="opt-key">${opt}</span>
-                <span>${esc(q['option' + opt])}</span>
-              </button>
-            `).join('')}
+            ${['A', 'B', 'C', 'D'].map((opt) => {
+              const isChosen = selected === opt;
+              return `
+                <button type="button" role="radio" aria-checked="${isChosen ? 'true' : 'false'}" class="option-item ${isChosen ? 'selected' : ''}" data-opt="${opt}">
+                  <span class="option-left">
+                    <span class="opt-key">${opt}</span>
+                    <span>${esc(q['option' + opt])}</span>
+                  </span>
+                  ${isChosen ? `<span class="option-check">Selected</span>` : ''}
+                </button>
+              `;
+            }).join('')}
           </div>
 
-          <div style="display:flex;justify-content:space-between;margin-top:20px;gap:8px;flex-wrap:wrap;">
-            <button type="button" id="btn-prev-q" class="btn btn-outline" ${s.currentIndex === 0 ? 'disabled' : ''}>← Previous</button>
-            <button type="button" id="btn-clear-q" class="btn btn-outline btn-sm">Clear Selection</button>
-            <button type="button" id="btn-next-q" class="btn btn-primary" ${s.currentIndex >= s.questions.length - 1 ? 'disabled' : ''}>Next →</button>
+          <div class="exam-q-footer">
+            <div class="toolbar-group">
+              <button type="button" id="btn-prev-q" class="btn btn-outline" ${s.currentIndex === 0 ? 'disabled' : ''}>← Previous</button>
+              <button type="button" id="btn-clear-q" class="btn btn-outline btn-sm" ${!selected ? 'disabled' : ''}>Clear Answer</button>
+            </div>
+            <div class="toolbar-group">
+              ${isLastQuestion
+                ? `<button type="button" id="btn-last-submit" class="btn btn-success">${svgIcon('check')} <span>Review &amp; Submit →</span></button>`
+                : `<button type="button" id="btn-next-q" class="btn btn-primary">Next Question →</button>`}
+            </div>
           </div>
 
           <div class="kbd-hint-row">
             <span>Shortcuts:</span>
-            <span><kbd>A–D</kbd> or <kbd>1–4</kbd> Select</span>
-            <span><kbd>←</kbd> <kbd>→</kbd> Navigate</span>
-            <span><kbd>F</kbd> Flag</span>
+            <span><kbd>A–D</kbd> or <kbd>1–4</kbd> Select/Modify</span>
+            <span><kbd>←</kbd> <kbd>→</kbd> Previous / Next</span>
+            <span><kbd>M</kbd> / <kbd>F</kbd> Mark Review</span>
+            <span><kbd>C</kbd> Clear</span>
           </div>
-        </div>
+        </section>
 
-        <aside class="card">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+        <aside class="card exam-nav-panel" aria-label="Question navigation panel">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
             <h3 style="margin:0;color:var(--navy-dark);font-size:15px;">Question Navigator</h3>
-            <span class="badge badge-info" id="exam-save-status">${esc(s.lastSavedLabel || 'Auto-save ready')}</span>
+            <span class="meta-chip tabular-nums">${progressPct}% Done</span>
           </div>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">
-            <span class="badge badge-success">Answered: ${answeredCount}</span>
-            <span class="badge badge-info">Unanswered: ${unansweredCount}</span>
-            <span class="badge badge-warning">Flagged: ${flaggedCount}</span>
+
+          <div class="nav-summary-grid">
+            <div class="nav-stat-chip answered"><span>Answered</span><strong class="tabular-nums">${answeredCount}</strong></div>
+            <div class="nav-stat-chip unanswered"><span>Unanswered</span><strong class="tabular-nums">${unansweredCount}</strong></div>
+            <div class="nav-stat-chip flagged"><span>Review</span><strong class="tabular-nums">${flaggedCount}</strong></div>
+            <div class="nav-stat-chip"><span>Total</span><strong class="tabular-nums">${s.questions.length}</strong></div>
           </div>
-          <div class="nav-grid">
-            ${s.questions.map((item, idx) => {
-              const cls = [
-                'q-dot',
-                (s.answers[item.id] || s.answers[String(item.id)]) ? 'answered' : '',
-                s.flagged.has(item.id) ? 'flagged' : '',
-                idx === s.currentIndex ? 'current' : ''
-              ].filter(Boolean).join(' ');
-              return `<button type="button" class="${cls}" data-nav="${idx}" aria-label="Question ${idx + 1}">${idx + 1}</button>`;
-            }).join('')}
+
+          <div class="nav-filter-row" role="tablist" aria-label="Filter question grid">
+            ${[
+              ['ALL', `All (${s.questions.length})`],
+              ['UNANSWERED', `Skip (${unansweredCount})`],
+              ['REVIEW', `Review (${flaggedCount})`],
+              ['ANSWERED', `Done (${answeredCount})`]
+            ].map(([key, label]) => `<button type="button" class="nav-filter-btn ${navFilter === key ? 'active' : ''}" data-nav-filter="${key}">${label}</button>`).join('')}
           </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;font-size:11.5px;color:var(--text-secondary);">
+
+          ${filteredNavItems.length === 0
+            ? `<div class="chart-empty" style="padding:16px 10px;">No questions match this filter.</div>`
+            : `<div class="nav-grid">
+                ${filteredNavItems.map(({ item, idx, ans, flag }) => {
+                  const cls = [
+                    'q-dot',
+                    ans ? 'answered' : '',
+                    flag ? 'flagged' : '',
+                    idx === s.currentIndex ? 'current' : ''
+                  ].filter(Boolean).join(' ');
+                  return `<button type="button" class="${cls}" data-nav="${idx}" aria-label="Question ${idx + 1}${ans ? ' answered' : ' unanswered'}${flag ? ' marked for review' : ''}">${idx + 1}</button>`;
+                }).join('')}
+              </div>`}
+
+          <div class="nav-legend-row">
             <span><span class="badge badge-success">■</span> Answered</span>
-            <span><span class="badge badge-warning">★</span> Flagged</span>
-            <span><span class="badge badge-info">□</span> Current</span>
+            <span><span class="badge badge-info" style="background:#fff;border-color:var(--border-strong);color:var(--text-secondary);">□</span> Unanswered</span>
+            <span><span class="badge badge-warning">★</span> Review</span>
+            <span><span class="badge badge-info">▣</span> Current</span>
           </div>
+
+          <button type="button" id="btn-nav-submit-exam" class="btn btn-success btn-full" style="margin-top:14px;">${svgIcon('check')} <span>Submit Examination</span></button>
         </aside>
-      </div>
+      </main>
     </div>
   `;
 
@@ -2909,13 +3056,13 @@ function renderExamSession() {
     window.removeEventListener('keydown', examKeyHandler);
   }
   examKeyHandler = (e) => {
-    if (!state.examSession || document.getElementById('modal-root').innerHTML !== '') return;
+    if (!state.examSession || state.examSession.submitting || document.getElementById('modal-root').innerHTML !== '') return;
     if (e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
     const keyMap = { '1': 'A', '2': 'B', '3': 'C', '4': 'D', a: 'A', b: 'B', c: 'C', d: 'D' };
     const k = e.key.toLowerCase();
     if (keyMap[k]) {
       s.answers[q.id] = keyMap[k];
-      scheduleProgressSave();
+      scheduleProgressSave(false);
       renderExamSession();
     } else if (e.key === 'ArrowLeft' && s.currentIndex > 0) {
       s.currentIndex -= 1;
@@ -2923,10 +3070,15 @@ function renderExamSession() {
     } else if (e.key === 'ArrowRight' && s.currentIndex < s.questions.length - 1) {
       s.currentIndex += 1;
       renderExamSession();
-    } else if (k === 'f') {
+    } else if (k === 'f' || k === 'm') {
       if (s.flagged.has(q.id)) s.flagged.delete(q.id);
       else s.flagged.add(q.id);
-      scheduleProgressSave();
+      scheduleProgressSave(false);
+      renderExamSession();
+    } else if (k === 'c' && (s.answers[q.id] || s.answers[String(q.id)])) {
+      delete s.answers[q.id];
+      delete s.answers[String(q.id)];
+      scheduleProgressSave(false);
       renderExamSession();
     }
   };
@@ -2935,38 +3087,69 @@ function renderExamSession() {
   document.querySelectorAll('[data-opt]').forEach((el) => {
     el.onclick = () => {
       s.answers[q.id] = el.dataset.opt;
-      scheduleProgressSave();
+      scheduleProgressSave(false);
       renderExamSession();
     };
   });
   document.getElementById('btn-clear-q').onclick = () => {
     delete s.answers[q.id];
     delete s.answers[String(q.id)];
-    scheduleProgressSave();
+    scheduleProgressSave(false);
     renderExamSession();
   };
   document.getElementById('btn-flag-q').onclick = () => {
     if (s.flagged.has(q.id)) s.flagged.delete(q.id);
     else s.flagged.add(q.id);
-    scheduleProgressSave();
+    scheduleProgressSave(false);
     renderExamSession();
   };
   document.getElementById('btn-prev-q').onclick = () => {
-    if (s.currentIndex > 0) { s.currentIndex -= 1; renderExamSession(); }
+    if (s.currentIndex > 0) {
+      s.currentIndex -= 1;
+      if (s.saveTimerId) flushProgressSave();
+      renderExamSession();
+    }
   };
-  document.getElementById('btn-next-q').onclick = () => {
-    if (s.currentIndex < s.questions.length - 1) { s.currentIndex += 1; renderExamSession(); }
-  };
-  document.querySelectorAll('[data-nav]').forEach((b) => {
-    b.onclick = () => { s.currentIndex = Number(b.dataset.nav); renderExamSession(); };
+  const nextBtn = document.getElementById('btn-next-q');
+  if (nextBtn) {
+    nextBtn.onclick = () => {
+      if (s.currentIndex < s.questions.length - 1) {
+        s.currentIndex += 1;
+        if (s.saveTimerId) flushProgressSave();
+        renderExamSession();
+      }
+    };
+  }
+  const lastSubmitBtn = document.getElementById('btn-last-submit');
+  if (lastSubmitBtn) {
+    lastSubmitBtn.onclick = openSubmitConfirmationModal;
+  }
+  document.querySelectorAll('[data-nav-filter]').forEach((btn) => {
+    btn.onclick = () => {
+      s.navFilter = btn.dataset.navFilter;
+      renderExamSession();
+    };
   });
-  document.getElementById('btn-submit-exam').onclick = async () => {
-    const unanswered = s.questions.length - Object.keys(s.answers).length;
-    const msg = unanswered > 0
-      ? `You have ${unanswered} unanswered question(s). Submit examination now?`
-      : 'Submit your examination answers now?';
-    const ok = await uiConfirm({ title: 'Submit Examination', message: msg, confirmText: 'Submit Exam' });
-    if (ok) submitActiveExam(false);
+  document.querySelectorAll('[data-nav]').forEach((b) => {
+    b.onclick = () => {
+      s.currentIndex = Number(b.dataset.nav);
+      if (s.saveTimerId) flushProgressSave();
+      renderExamSession();
+    };
+  });
+  document.getElementById('btn-submit-exam').onclick = openSubmitConfirmationModal;
+  document.getElementById('btn-nav-submit-exam').onclick = openSubmitConfirmationModal;
+  document.getElementById('btn-exam-fullscreen').onclick = async () => {
+    try {
+      if (!document.fullscreenElement) {
+        await document.documentElement.requestFullscreen();
+      } else {
+        await document.exitFullscreen();
+      }
+      renderExamSession();
+    } catch {
+      showToast('Fullscreen mode is blocked by browser permissions.', true);
+    }
   };
   document.getElementById('btn-exam-logout').onclick = handleLogout;
 }
@@ -2981,12 +3164,20 @@ async function submitActiveExam(autoSubmitted, opts = {}) {
     window.removeEventListener('keydown', examKeyHandler);
     examKeyHandler = null;
   }
+  const submitBtn = document.getElementById('btn-submit-exam');
+  if (submitBtn) {
+    submitBtn.disabled = true;
+    submitBtn.textContent = autoSubmitted ? 'Auto-Submitting...' : 'Submitting...';
+  }
   const elapsed = Math.max(0, s.totalSeconds - Math.max(0, s.remainingSeconds));
   try {
     const data = await api(`/api/exams/${s.exam.id}/submit`, {
       method: 'POST',
       body: { answers: s.answers, timeTakenSeconds: elapsed }
     });
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+    }
     state.examSession = null;
     if (opts.suppressBreakdown) {
       return;
@@ -2994,10 +3185,11 @@ async function submitActiveExam(autoSubmitted, opts = {}) {
     state.studentTab = 'results';
     await loadStudentResults();
     renderStudentDashboard();
-    showToast(autoSubmitted ? 'Time expired — exam auto-submitted!' : 'Exam submitted successfully!');
+    showToast(autoSubmitted ? 'Time expired — exam automatically submitted and saved!' : 'Examination submitted and graded!');
     openResultBreakdownModal(data.result.id);
   } catch (err) {
     s.submitting = false;
+    renderExamSession();
     uiAlert({ title: 'Submission Error', message: err.message });
   }
 }

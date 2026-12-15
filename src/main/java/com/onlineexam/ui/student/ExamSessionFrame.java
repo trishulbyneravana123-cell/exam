@@ -489,7 +489,10 @@ public class ExamSessionFrame extends JFrame {
 
     private void updatePaletteAndProgress() {
         int answeredCount = selectedAnswers.size();
-        progressLabel.setText(answeredCount + " of " + questions.size() + " Answered");
+        int unansweredCount = Math.max(0, questions.size() - answeredCount);
+        int reviewCount = markedForReview.size();
+        progressLabel.setText(String.format("%d/%d Answered • %d Unanswered • %d Review",
+                answeredCount, questions.size(), unansweredCount, reviewCount));
         progressBar.setValue(answeredCount);
 
         for (int i = 0; i < questions.size(); i++) {
@@ -515,9 +518,13 @@ public class ExamSessionFrame extends JFrame {
         if (submitted) return;
         int answered = selectedAnswers.size();
         int unanswered = questions.size() - answered;
-        String msg = String.format("Answered: %d of %d questions\nUnanswered: %d\n\nSubmit your exam now?",
-                answered, questions.size(), unanswered);
-        if (UiUtils.showConfirm(this, "Submit Examination", msg)) {
+        int flagged = markedForReview.size();
+        int mins = Math.max(0, remainingSeconds) / 60;
+        int secs = Math.max(0, remainingSeconds) % 60;
+        String msg = String.format(
+                "Summary before final submission:\n• Answered: %d of %d\n• Unanswered: %d\n• Marked for Review: %d\n• Time Remaining: %02d:%02d\n\nOnce submitted, answers cannot be edited. Submit now?",
+                answered, questions.size(), unanswered, flagged, mins, secs);
+        if (UiUtils.showConfirm(this, "Confirm Examination Submission", msg)) {
             submitExamNow(false);
         }
     }

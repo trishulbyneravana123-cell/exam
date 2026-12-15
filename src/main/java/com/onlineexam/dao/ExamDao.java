@@ -8,6 +8,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.sql.Types;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -21,7 +22,7 @@ public class ExamDao {
     private static final String BASE_SELECT = """
             SELECT e.id, e.title, e.description, e.subject, e.duration_minutes,
                    e.total_marks, e.passing_marks, e.is_published, e.allow_multiple_attempts,
-                   e.created_by, e.created_at,
+                   e.starts_at, e.ends_at, e.created_by, e.created_at,
                    (SELECT COUNT(*) FROM questions q WHERE q.exam_id = e.id) AS question_count,
                    (SELECT COUNT(*) FROM results r WHERE r.exam_id = e.id) AS attempt_count
             FROM exams e
@@ -69,8 +70,8 @@ public class ExamDao {
 
     public Exam create(Exam exam) throws SQLException {
         String sql = "INSERT INTO exams (title, description, subject, duration_minutes, total_marks, "
-                + "passing_marks, is_published, allow_multiple_attempts, created_by, created_at) "
-                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                + "passing_marks, is_published, allow_multiple_attempts, starts_at, ends_at, created_by, created_at) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
         LocalDateTime createdAt = exam.getCreatedAt() != null ? exam.getCreatedAt() : LocalDateTime.now();
         try (Connection conn = DatabaseManager.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
@@ -82,8 +83,10 @@ public class ExamDao {
             ps.setInt(6, exam.getPassingMarks());
             ps.setInt(7, exam.isPublished() ? 1 : 0);
             ps.setInt(8, exam.isAllowMultipleAttempts() ? 1 : 0);
-            ps.setInt(9, exam.getCreatedBy());
-            ps.setString(10, createdAt.toString());
+            if (exam.getStartsAt() != null) ps.setString(9, exam.getStartsAt().toString()); else ps.setNull(9, Types.VARCHAR);
+            if (exam.getEndsAt() != null) ps.setString(10, exam.getEndsAt().toString()); else ps.setNull(10, Types.VARCHAR);
+            ps.setInt(11, exam.getCreatedBy());
+            ps.setString(12, createdAt.toString());
             ps.executeUpdate();
             try (ResultSet keys = ps.getGeneratedKeys()) {
                 if (keys.next()) {
@@ -97,7 +100,8 @@ public class ExamDao {
 
     public void update(Exam exam) throws SQLException {
         String sql = "UPDATE exams SET title = ?, description = ?, subject = ?, duration_minutes = ?, "
-                + "total_marks = ?, passing_marks = ?, is_published = ?, allow_multiple_attempts = ? WHERE id = ?";
+                + "total_marks = ?, passing_marks = ?, is_published = ?, allow_multiple_attempts = ?, "
+                + "starts_at = ?, ends_at = ? WHERE id = ?";
         try (Connection conn = DatabaseManager.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, exam.getTitle());
@@ -108,7 +112,9 @@ public class ExamDao {
             ps.setInt(6, exam.getPassingMarks());
             ps.setInt(7, exam.isPublished() ? 1 : 0);
             ps.setInt(8, exam.isAllowMultipleAttempts() ? 1 : 0);
-            ps.setInt(9, exam.getId());
+            if (exam.getStartsAt() != null) ps.setString(9, exam.getStartsAt().toString()); else ps.setNull(9, Types.VARCHAR);
+            if (exam.getEndsAt() != null) ps.setString(10, exam.getEndsAt().toString()); else ps.setNull(10, Types.VARCHAR);
+            ps.setInt(11, exam.getId());
             ps.executeUpdate();
         }
     }
@@ -160,6 +166,14 @@ public class ExamDao {
                 LocalDateTime.parse(rs.getString("created_at"))
         );
         exam.setAllowMultipleAttempts(rs.getInt("allow_multiple_attempts") == 1);
+        String startsAtRaw = rs.getString("starts_at");
+        if (startsAtRaw != null && !startsAtRaw.isBlank()) {
+            exam.setStartsAt(LocalDateTime.parse(startsAtRaw));
+        }
+        String endsAtRaw = rs.getString("ends_at");
+        if (endsAtRaw != null && !endsAtRaw.isBlank()) {
+            exam.setEndsAt(LocalDateTime.parse(endsAtRaw));
+        }
         exam.setQuestionCount(rs.getInt("question_count"));
         exam.setAttemptCount(rs.getInt("attempt_count"));
         return exam;

@@ -25,6 +25,7 @@ const state = {
   availableExams: [],
   studentExamSearch: '',
   studentExamSubject: 'ALL',
+  studentExamSchedule: 'ALL',
   studentResults: [],
   studentResultSearch: '',
   studentResultStatus: 'ALL',
@@ -45,6 +46,67 @@ function esc(val) {
 function fmtDate(iso) {
   if (!iso) return '—';
   return String(iso).replace('T', ' ').slice(0, 16);
+}
+
+function fmtLocalWindow(iso) {
+  if (!iso) return '—';
+  const d = new Date(iso.endsWith('Z') ? iso : `${iso}Z`);
+  if (Number.isNaN(d.getTime())) return fmtDate(iso);
+  return d.toLocaleString([], { year: 'numeric', month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+}
+
+function toDatetimeLocalVal(iso) {
+  if (!iso) return '';
+  const d = new Date(iso.endsWith('Z') ? iso : `${iso}Z`);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function formatCountdownMs(diffMs) {
+  if (diffMs <= 0) return '00:00:00';
+  const totalSec = Math.floor(diffMs / 1000);
+  const days = Math.floor(totalSec / 86400);
+  const hrs = Math.floor((totalSec % 86400) / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  const secs = totalSec % 60;
+  const pad = (n) => String(n).padStart(2, '0');
+  return days > 0
+    ? `${days}d ${pad(hrs)}:${pad(mins)}:${pad(secs)}`
+    : `${pad(hrs)}:${pad(mins)}:${pad(secs)}`;
+}
+
+let upcomingTickerId = null;
+
+function syncUpcomingCountdowns(onUnlocked) {
+  if (upcomingTickerId) {
+    clearInterval(upcomingTickerId);
+    upcomingTickerId = null;
+  }
+  const nodes = Array.from(document.querySelectorAll('[data-countdown-iso]'));
+  if (nodes.length === 0) return;
+  const update = () => {
+    let unlocked = false;
+    const now = Date.now();
+    document.querySelectorAll('[data-countdown-iso]').forEach((el) => {
+      const iso = el.dataset.countdownIso;
+      const target = Date.parse(iso.endsWith('Z') ? iso : `${iso}Z`);
+      const diff = target - now;
+      if (diff <= 0) {
+        unlocked = true;
+        el.textContent = 'Opening now...';
+      } else {
+        el.textContent = `Starts in ${formatCountdownMs(diff)}`;
+      }
+    });
+    if (unlocked && typeof onUnlocked === 'function') {
+      clearInterval(upcomingTickerId);
+      upcomingTickerId = null;
+      onUnlocked();
+    }
+  };
+  update();
+  upcomingTickerId = setInterval(update, 1000);
 }
 
 function fmtTime(sec) {
@@ -921,9 +983,13 @@ function renderAdminExams(container) {
     <div class="card">
       <div class="table-wrap">
         <table>
-          <thead><tr><th>ID</th><th>Title</th><th>Subject</th><th>Duration</th><th>Questions</th><th>Total / Pass</th><th>Attempts</th><th>Status</th><th>Actions</th></tr></thead>
+          <thead><tr><th>ID</th><th>Title</th><th>Subject</th><th>Duration</th><th>Questions</th><th>Total / Pass</th><th>Schedule</th><th>Status</th><th>Actions</th></tr></thead>
           <tbody>
-            ${state.adminExams.map((ex) => `
+            ${state.adminExams.map((ex) => {
+              const schedPill = ex.startsAt
+                ? `<span class="badge ${ex.scheduleStatus === 'UPCOMING' ? 'badge-warning' : (ex.scheduleStatus === 'CLOSED' ? 'badge-danger' : 'badge-info')}">${ex.scheduleStatus}</span>`
+                : '<span class="badge badge-info">Always Open</span>';
+              return `
               <tr>
                 <td>${ex.id}</td>
                 <td><strong>${esc(ex.title)}</strong></td>
@@ -931,18 +997,21 @@ function renderAdminExams(container) {
                 <td>${ex.durationMinutes} min</td>
                 <td>${ex.questionCount}</td>
                 <td>${ex.totalMarks} / ${ex.passingMarks}</td>
-                <td>${ex.allowMultipleAttempts ? 'Multiple' : 'Single'}</td>
+                <td>${schedPill}</td>
                 <td><span class="badge ${ex.published ? 'badge-success' : 'badge-warning'}">${ex.published ? 'PUBLISHED' : 'DRAFT'}</span></td>
                 <td>
                   <div class="toolbar-group">
                     <button class="btn btn-soft btn-sm" data-questions="${ex.id}">Questions</button>
+                    <button class="btn btn-outline btn-sm" data-marks="${ex.id}">Marks</button>
+                    <button class="btn btn-outline btn-sm" data-part="${ex.id}">Participation (${ex.attemptCount})</button>
+                    <button class="btn btn-outline btn-sm" data-report="${ex.id}">Report</button>
                     <button class="btn btn-outline btn-sm" data-edit="${ex.id}">Edit</button>
                     <button class="btn btn-outline btn-sm" data-toggle="${ex.id}">${ex.published ? 'Unpublish' : 'Publish'}</button>
                     <button class="btn btn-danger btn-sm" data-del="${ex.id}">Delete</button>
                   </div>
                 </td>
-              </tr>
-            `).join('')}
+              </tr>`;
+            }).join('')}
           </tbody>
         </table>
       </div>
@@ -957,6 +1026,15 @@ function renderAdminExams(container) {
       state.adminQuestionPage = 1;
       switchAdminTab('questions');
     };
+  });
+  container.querySelectorAll('[data-marks]').forEach((b) => {
+    b.onclick = () => openManageMarksModal(state.adminExams.find((x) => x.id === Number(b.dataset.marks)));
+  });
+  container.querySelectorAll('[data-part]').forEach((b) => {
+    b.onclick = () => openParticipationModal(Number(b.dataset.part));
+  });
+  container.querySelectorAll('[data-report]').forEach((b) => {
+    b.onclick = () => openExamReportModal(Number(b.dataset.report));
   });
   container.querySelectorAll('[data-edit]').forEach((b) => {
     b.onclick = () => openExamEditorModal(state.adminExams.find((x) => x.id === Number(b.dataset.edit)));
@@ -1004,6 +1082,10 @@ function openExamEditorModal(exam) {
         <div class="field-group"><label>Duration (minutes)</label><input id="ex-dur" type="number" class="input" value="${exam?.durationMinutes ?? 15}" /></div>
         <div class="field-group"><label>Passing Marks</label><input id="ex-pass" type="number" class="input" value="${exam?.passingMarks ?? 20}" /></div>
       </div>
+      <div class="grid-2">
+        <div class="field-group"><label>Scheduled Start (optional — Upcoming)</label><input id="ex-start" type="datetime-local" class="input" value="${esc(toDatetimeLocalVal(exam?.startsAt))}" /></div>
+        <div class="field-group"><label>Scheduled End (optional)</label><input id="ex-end" type="datetime-local" class="input" value="${esc(toDatetimeLocalVal(exam?.endsAt))}" /></div>
+      </div>
       <label class="checkbox-row"><input id="ex-multi" type="checkbox" ${exam?.allowMultipleAttempts !== false ? 'checked' : ''} /> Allow multiple attempts by students</label>
       ${isEdit ? `<label class="checkbox-row"><input id="ex-pub" type="checkbox" ${exam?.published ? 'checked' : ''} /> Published (visible to students)</label>` : ''}
     `,
@@ -1012,12 +1094,16 @@ function openExamEditorModal(exam) {
   document.getElementById('ex-cancel').onclick = closeModal;
   document.getElementById('ex-save').onclick = async () => {
     try {
+      const startVal = document.getElementById('ex-start').value;
+      const endVal = document.getElementById('ex-end').value;
       const payload = {
         title: document.getElementById('ex-title').value,
         subject: document.getElementById('ex-subject').value,
         description: document.getElementById('ex-desc').value,
         durationMinutes: document.getElementById('ex-dur').value,
         passingMarks: document.getElementById('ex-pass').value,
+        startsAt: startVal ? new Date(startVal).toISOString() : null,
+        endsAt: endVal ? new Date(endVal).toISOString() : null,
         allowMultipleAttempts: document.getElementById('ex-multi').checked,
         published: isEdit ? document.getElementById('ex-pub').checked : false
       };
@@ -1034,6 +1120,186 @@ function openExamEditorModal(exam) {
       document.getElementById('exam-modal-err').innerHTML = `<div class="alert alert-error">${esc(err.message)}</div>`;
     }
   };
+}
+
+function openManageMarksModal(exam) {
+  if (!exam) return;
+  const hasQs = exam.questionCount > 0;
+  const currentPerQ = hasQs ? Math.max(1, Math.round(exam.totalMarks / exam.questionCount)) : 10;
+  openModal(
+    `Manage Duration & Total Marks — ${exam.title}`,
+    `
+      <div id="mm-err"></div>
+      <div class="read-only-grid" style="margin-top:0;">
+        <div><div class="read-only-label">Questions</div><div class="read-only-val">${exam.questionCount}</div></div>
+        <div><div class="read-only-label">Current Total Marks</div><div class="read-only-val" id="mm-preview-total">${exam.totalMarks}</div></div>
+        <div><div class="read-only-label">Passing Marks</div><div class="read-only-val">${exam.passingMarks}</div></div>
+      </div>
+      <div class="field-group"><label>Duration (minutes, 1–300)</label><input id="mm-dur" type="number" class="input" value="${exam.durationMinutes}" /></div>
+      ${hasQs
+        ? `<div class="field-group"><label>Uniform Marks Per Question (1–100, scales all ${exam.questionCount} questions — leave blank to keep current marks)</label><input id="mm-perq" type="number" class="input" placeholder="e.g., ${currentPerQ} (Total = ${exam.questionCount * currentPerQ})" /></div>`
+        : `<div class="field-group"><label>Target Total Marks</label><input id="mm-total" type="number" class="input" value="${exam.totalMarks}" /></div>`}
+      <div class="field-group"><label>Passing Marks</label><input id="mm-pass" type="number" class="input" value="${exam.passingMarks}" /></div>
+    `,
+    `<button type="button" class="btn btn-outline" id="mm-cancel">Cancel</button><button type="button" class="btn btn-primary" id="mm-save">Save Settings</button>`
+  );
+  const perQEl = document.getElementById('mm-perq');
+  if (perQEl) {
+    perQEl.oninput = () => {
+      const val = Number.parseInt(perQEl.value, 10);
+      document.getElementById('mm-preview-total').textContent = Number.isInteger(val) && val > 0 ? `${val * exam.questionCount}` : `${exam.totalMarks}`;
+    };
+  }
+  document.getElementById('mm-cancel').onclick = closeModal;
+  document.getElementById('mm-save').onclick = async () => {
+    try {
+      const body = {
+        durationMinutes: document.getElementById('mm-dur').value,
+        passingMarks: document.getElementById('mm-pass').value,
+        ...(hasQs
+          ? { marksPerQuestion: document.getElementById('mm-perq').value }
+          : { totalMarks: document.getElementById('mm-total').value })
+      };
+      await api(`/api/admin/exams/${exam.id}/marks`, { method: 'PUT', body });
+      closeModal();
+      showToast('Exam duration and marks updated.');
+      await loadAdminExams();
+      renderAdminDashboard();
+    } catch (err) {
+      document.getElementById('mm-err').innerHTML = `<div class="alert alert-error">${esc(err.message)}</div>`;
+    }
+  };
+}
+
+async function openParticipationModal(examId) {
+  try {
+    const { exam, summary, participants, nonParticipants } = await api(`/api/admin/exams/${examId}/participation`);
+    openModal(
+      `Examination Participation — ${exam.title}`,
+      `
+        <div class="kpi-grid" style="margin-bottom:16px;">
+          <div class="stat-card"><span class="stat-label">Eligible Students</span><span class="stat-value">${summary.eligibleStudents}</span></div>
+          <div class="stat-card"><span class="stat-label">Participated</span><span class="stat-value">${summary.participatedCount}</span></div>
+          <div class="stat-card"><span class="stat-label">Not Attempted</span><span class="stat-value">${summary.pendingCount}</span></div>
+          <div class="stat-card"><span class="stat-label">Participation Rate</span><span class="stat-value">${summary.participationRate}%</span></div>
+        </div>
+        <h4 style="margin:0 0 8px;color:var(--navy-dark);">Completed Students (${participants.length})</h4>
+        <div class="table-wrap" style="margin-bottom:16px;">
+          <table>
+            <thead><tr><th>Name</th><th>USN</th><th>Attempts</th><th>Best Score</th><th>Best %</th><th>Status</th><th>Last Attempt</th></tr></thead>
+            <tbody>
+              ${participants.length === 0 ? '<tr><td colspan="7">No students have attempted this exam yet.</td></tr>' : participants.map((p) => `
+                <tr>
+                  <td><strong>${esc(p.fullName)}</strong></td>
+                  <td>${esc(p.usn || p.username)}</td>
+                  <td>${p.attempts}</td>
+                  <td>${p.bestScore} / ${exam.totalMarks}</td>
+                  <td>${renderPctCell(p.bestPercentage)}</td>
+                  <td><span class="badge ${p.passed ? 'badge-success' : 'badge-danger'}">${p.passed ? 'PASSED' : 'FAILED'}</span></td>
+                  <td>${esc(fmtDate(p.lastSubmittedAt))}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+        <h4 style="margin:0 0 8px;color:var(--navy-dark);">Pending / Not Yet Attempted (${nonParticipants.length})</h4>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Name</th><th>USN</th><th>Username</th><th>Email</th></tr></thead>
+            <tbody>
+              ${nonParticipants.length === 0 ? '<tr><td colspan="4">All active students have participated!</td></tr>' : nonParticipants.map((s) => `
+                <tr>
+                  <td><strong>${esc(s.fullName)}</strong></td>
+                  <td>${esc(s.usn || '—')}</td>
+                  <td>${esc(s.username)}</td>
+                  <td>${esc(s.email)}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      `,
+      `<button type="button" class="btn btn-soft" id="part-report-btn">${svgIcon('results')} <span>Full Report</span></button><button type="button" class="btn btn-primary" id="part-close">Close</button>`,
+      true
+    );
+    document.getElementById('part-close').onclick = closeModal;
+    document.getElementById('part-report-btn').onclick = () => openExamReportModal(examId);
+  } catch (err) {
+    uiAlert({ title: 'Participation Unavailable', message: err.message });
+  }
+}
+
+async function openExamReportModal(examId) {
+  try {
+    const { exam, metrics, bands, results } = await api(`/api/admin/exams/${examId}/report`);
+    const bandTotal = Math.max(1, results.length);
+    const bandRows = [
+      ['80% – 100% (Distinction)', bands.band80_100, '#059669'],
+      ['60% – 79% (First Class)', bands.band60_79, '#2563EB'],
+      ['40% – 59% (Pass / Borderline)', bands.band40_59, '#D97706'],
+      ['0% – 39% (Needs Attention)', bands.band0_39, '#DC2626']
+    ];
+    openModal(
+      `Examination Report — ${exam.title}`,
+      `
+        <div class="cta-banner" style="margin-bottom:16px;">
+          <div>
+            <h2>${esc(exam.title)}</h2>
+            <p>${esc(exam.subject)} • Duration: ${exam.durationMinutes} min • Total Marks: ${exam.totalMarks} (Pass: ${exam.passingMarks})</p>
+          </div>
+          <span class="badge badge-info">Participation: ${metrics.participationRate}% (${metrics.participatedStudents}/${metrics.eligibleStudents})</span>
+        </div>
+        <div class="kpi-grid" style="margin-bottom:16px;">
+          <div class="stat-card"><span class="stat-label">Submissions</span><span class="stat-value">${metrics.totalSubmissions}</span><span class="stat-sub">Avg time ${fmtTime(metrics.avgTimeSeconds)}</span></div>
+          <div class="stat-card"><span class="stat-label">Average Score</span><span class="stat-value">${metrics.averagePercentage.toFixed(1)}%</span><span class="stat-sub">Pass rate: ${metrics.passRate}%</span></div>
+          <div class="stat-card"><span class="stat-label">Highest Score</span><span class="stat-value">${metrics.highestPercentage.toFixed(1)}%</span></div>
+          <div class="stat-card"><span class="stat-label">Lowest Score</span><span class="stat-value">${metrics.lowestPercentage.toFixed(1)}%</span></div>
+        </div>
+        <div class="charts-grid" style="margin-bottom:16px;">
+          <div class="card">
+            <h4 class="card-title" style="margin-bottom:10px;">Score Band Distribution</h4>
+            <div class="bar-chart">
+              ${bandRows.map(([label, cnt, color]) => `
+                <div class="bar-row">
+                  <div class="bar-row-meta"><span class="bar-row-label">${label}</span><span class="bar-row-val">${cnt} submission${cnt === 1 ? '' : 's'}</span></div>
+                  <div class="h-bar-track"><div class="h-bar-fill" style="width:${results.length ? Math.round((cnt * 100) / bandTotal) : 0}%;background:${color};"></div></div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+          <div class="card">
+            <h4 class="card-title" style="margin-bottom:10px;">Pass vs Fail Outcome</h4>
+            ${renderPassFailDonut(metrics.passedCount, metrics.failedCount, metrics.passRate, 'No submissions in this report yet.')}
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Rank</th><th>Student</th><th>USN</th><th>Score</th><th>Percentage</th><th>Status</th><th>Time</th><th>Submitted</th></tr></thead>
+            <tbody>
+              ${results.length === 0 ? '<tr><td colspan="8">No submissions recorded for this examination yet.</td></tr>' : results.map((r, i) => `
+                <tr>
+                  <td>#${i + 1}</td>
+                  <td><strong>${esc(r.studentName)}</strong></td>
+                  <td>${esc(r.studentUsn || '—')}</td>
+                  <td>${r.score} / ${r.totalMarks}</td>
+                  <td>${renderPctCell(r.percentage)}</td>
+                  <td><span class="badge ${r.passed ? 'badge-success' : 'badge-danger'}">${r.passed ? 'PASSED' : 'FAILED'}</span></td>
+                  <td>${fmtTime(r.timeTakenSeconds)}</td>
+                  <td>${esc(fmtDate(r.submittedAt))}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      `,
+      `<a class="btn btn-soft" href="/api/admin/results/csv?examId=${exam.id}">${svgIcon('download')} <span>Download Exam CSV</span></a><button type="button" class="btn btn-outline" id="rep-print">Print Report</button><button type="button" class="btn btn-primary" id="rep-close">Close</button>`,
+      true
+    );
+    document.getElementById('rep-print').onclick = () => window.print();
+    document.getElementById('rep-close').onclick = closeModal;
+  } catch (err) {
+    uiAlert({ title: 'Report Generation Failed', message: err.message });
+  }
 }
 
 function renderAdminQuestions(container) {
@@ -1288,7 +1554,7 @@ function renderAdminUsers(container) {
     <div class="card">
       <div class="table-wrap">
         <table>
-          <thead><tr><th>ID</th><th>Full Name</th><th>USN</th><th>Username</th><th>Email</th><th>Role</th><th>Status</th><th>Registered At</th><th>Actions</th></tr></thead>
+          <thead><tr><th>ID</th><th>Full Name</th><th>USN</th><th>Username</th><th>Email</th><th>Role</th><th>Attempts</th><th>Avg Score</th><th>Status</th><th>Actions</th></tr></thead>
           <tbody>
             ${filtered.map((u) => `
               <tr>
@@ -1298,11 +1564,12 @@ function renderAdminUsers(container) {
                 <td>${esc(u.username)}</td>
                 <td>${esc(u.email)}</td>
                 <td><span class="badge badge-info">${esc(u.role)}</span></td>
+                <td>${u.role === 'STUDENT' ? `${u.attemptCount || 0} (${u.passedCount || 0} passed)` : '—'}</td>
+                <td>${u.role === 'STUDENT' && (u.attemptCount || 0) > 0 ? renderPctCell(u.avgPercentage) : '—'}</td>
                 <td><span class="badge ${u.active ? 'badge-success' : 'badge-danger'}">${u.active ? 'ACTIVE' : 'DISABLED'}</span></td>
-                <td>${esc(fmtDate(u.createdAt))}</td>
                 <td>
                   <div class="toolbar-group">
-                    <button class="btn btn-accent btn-sm" data-udetails="${u.id}">Details</button>
+                    <button class="btn btn-accent btn-sm" data-udetails="${u.id}">Performance</button>
                     <button class="btn btn-soft btn-sm" data-utoggle="${u.id}">${u.active ? 'Disable' : 'Activate'}</button>
                     <button class="btn btn-outline btn-sm" data-upass="${u.id}">Reset Pass</button>
                   </div>
@@ -1453,6 +1720,10 @@ async function openStudentDetailsModal(userId) {
         <div class="stat-card"><span class="stat-label">Average Score</span><span class="stat-value">${avgPct.toFixed(1)}%</span></div>
         <div class="stat-card"><span class="stat-label">Best Score</span><span class="stat-value">${bestPct.toFixed(1)}%</span></div>
       </div>
+      <div class="card" style="margin-bottom:14px;">
+        <h4 class="card-title" style="margin-bottom:8px;">Student Score Progression</h4>
+        ${renderScoreTrendChart(results, 'This student has not completed any examinations yet.')}
+      </div>
       <div class="table-wrap">
         <table>
           <thead><tr><th>Exam</th><th>Score</th><th>Percentage</th><th>Status</th><th>Time</th><th>Action</th></tr></thead>
@@ -1495,6 +1766,9 @@ function renderAdminResults(container) {
   const filteredAvg = filtered.length > 0 ? filtered.reduce((s, r) => s + Number(r.percentage || 0), 0) / filtered.length : 0;
   const filteredPassRate = filtered.length > 0 ? (filtered.filter((r) => r.passed).length * 100) / filtered.length : 0;
 
+  const selectedExamObj = state.adminExams.find((e) => e.title === state.adminResultExamFilter);
+  const csvHref = selectedExamObj ? `/api/admin/results/csv?examId=${selectedExamObj.id}` : '/api/admin/results/csv';
+
   container.innerHTML = `
     <div class="kpi-grid-3">
       <div class="stat-card"><div class="stat-top"><span class="stat-label">Matching Submissions</span><span class="stat-icon">${svgIcon('results')}</span></div><span class="stat-value">${filtered.length}</span></div>
@@ -1511,7 +1785,8 @@ function renderAdminResults(container) {
         <input id="res-search" class="input" style="width:230px;" value="${esc(state.adminResultSearch)}" placeholder="Search student, USN, or exam..." />
       </div>
       <div class="toolbar-group">
-        <a class="btn btn-soft" href="/api/admin/results/csv">${svgIcon('download')} <span>Export CSV</span></a>
+        <button class="btn btn-primary" id="btn-gen-report">${svgIcon('chart')} <span>Generate Report</span></button>
+        <a class="btn btn-soft" href="${csvHref}">${svgIcon('download')} <span>Export CSV</span></a>
         <button class="btn btn-outline" id="btn-refresh-res">${svgIcon('refresh')} <span>Refresh</span></button>
       </div>
     </div>
@@ -1554,6 +1829,24 @@ function renderAdminResults(container) {
     next.setSelectionRange(next.value.length, next.value.length);
   };
   document.getElementById('btn-refresh-res').onclick = async () => { await loadAdminResults(); renderAdminDashboard(); };
+  document.getElementById('btn-gen-report').onclick = () => {
+    if (selectedExamObj) {
+      openExamReportModal(selectedExamObj.id);
+    } else if (state.adminExams.length > 0) {
+      openModal(
+        'Select Examination for Report',
+        `<div class="field-group"><label>Choose Examination</label><select id="pick-rep-exam" class="select">${state.adminExams.map((e) => `<option value="${e.id}">${esc(e.title)} (${e.attemptCount} attempts)</option>`).join('')}</select></div>`,
+        `<button type="button" class="btn btn-outline" id="pick-rep-cancel">Cancel</button><button type="button" class="btn btn-primary" id="pick-rep-go">Generate Report</button>`
+      );
+      document.getElementById('pick-rep-cancel').onclick = closeModal;
+      document.getElementById('pick-rep-go').onclick = () => {
+        const chosenId = Number(document.getElementById('pick-rep-exam').value);
+        openExamReportModal(chosenId);
+      };
+    } else {
+      uiAlert({ title: 'No Examinations', message: 'Create an examination first to generate a report.' });
+    }
+  };
   container.querySelectorAll('[data-breakdown]').forEach((b) => {
     b.onclick = () => openResultBreakdownModal(Number(b.dataset.breakdown));
   });
@@ -1700,7 +1993,7 @@ function renderStudentDashboard() {
 }
 
 function renderStudentOverview(container) {
-  const { stats, recentResults } = state.studentOverview;
+  const { stats, recentResults, upcomingExams = [] } = state.studentOverview;
   const passedCount = stats.passedCount ?? recentResults.filter((r) => r.passed).length;
   const failedCount = stats.failedCount ?? Math.max(0, stats.totalSubmissions - passedCount);
 
@@ -1709,7 +2002,7 @@ function renderStudentOverview(container) {
       <div class="stat-card">
         <div class="stat-top"><span class="stat-label">Available Exams</span><span class="stat-icon">${svgIcon('exams')}</span></div>
         <span class="stat-value">${stats.publishedExams}</span>
-        <span class="stat-sub">Ready to attempt</span>
+        <span class="stat-sub">${upcomingExams.length} scheduled upcoming</span>
       </div>
       <div class="stat-card">
         <div class="stat-top"><span class="stat-label">Completed Exams</span><span class="stat-icon">${svgIcon('check')}</span></div>
@@ -1731,13 +2024,40 @@ function renderStudentOverview(container) {
     <div class="cta-banner">
       <div>
         <h2>Welcome back, ${esc(state.user.fullName)}!</h2>
-        <p>Launch a timed examination, inspect question-by-question answers, or update your USN &amp; password.</p>
+        <p>Launch an open examination, track upcoming countdowns, review past scores, or manage your profile.</p>
       </div>
       <div class="cta-actions">
         <button class="btn btn-accent" id="cta-exams">${svgIcon('exams')} <span>Available Exams</span></button>
         <button class="btn btn-soft" id="cta-results">${svgIcon('results')} <span>Previous Results</span></button>
         <button class="btn btn-outline" id="cta-profile">${svgIcon('profile')} <span>My Profile</span></button>
       </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Upcoming Scheduled Examinations</h2>
+          <p class="card-subtitle">Future scheduled assessments with live open countdowns</p>
+        </div>
+        <button type="button" class="btn btn-soft btn-sm" id="ov-browse-open">${svgIcon('exams')} <span>Browse All Exams</span></button>
+      </div>
+      ${upcomingExams.length === 0
+        ? `<div class="chart-empty">No upcoming scheduled exams — all ${stats.publishedExams} published assessments are currently open to start.</div>`
+        : `<div class="table-wrap"><table>
+            <thead><tr><th>Exam Title</th><th>Subject</th><th>Opens At</th><th>Countdown</th><th>Duration</th><th>Marks</th></tr></thead>
+            <tbody>
+              ${upcomingExams.map((ex) => `
+                <tr>
+                  <td><strong>${esc(ex.title)}</strong></td>
+                  <td><span class="meta-chip">${esc(ex.subject)}</span></td>
+                  <td>${esc(fmtDate(ex.startsAt))}</td>
+                  <td><span class="badge badge-warning tabular-nums" data-countdown-iso="${esc(ex.startsAt)}">Starts soon</span></td>
+                  <td>${ex.durationMinutes} min</td>
+                  <td>${ex.totalMarks} (Pass: ${ex.passingMarks})</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table></div>`}
     </div>
 
     <div class="charts-grid">
@@ -1795,6 +2115,11 @@ function renderStudentOverview(container) {
   document.getElementById('cta-exams').onclick = () => switchStudentTab('exams');
   document.getElementById('cta-results').onclick = () => switchStudentTab('results');
   document.getElementById('cta-profile').onclick = () => switchStudentTab('profile');
+  document.getElementById('ov-browse-open').onclick = () => switchStudentTab('exams');
+  syncUpcomingCountdowns(async () => {
+    await loadStudentOverview();
+    if (state.studentTab === 'overview' && !state.examSession) renderStudentDashboard();
+  });
   if (!state.user.usn) {
     const notice = document.createElement('div');
     notice.className = 'alert alert-success';
@@ -1813,44 +2138,64 @@ function renderAvailableExams(container) {
   const q = state.studentExamSearch.trim().toLowerCase();
   const filtered = state.availableExams.filter((ex) => {
     const subjOk = state.studentExamSubject === 'ALL' || ex.subject === state.studentExamSubject;
+    const sched = ex.scheduleStatus || 'OPEN';
+    const schedOk = state.studentExamSchedule === 'ALL' || sched === state.studentExamSchedule;
     const textOk = !q || ex.title.toLowerCase().includes(q) || ex.subject.toLowerCase().includes(q);
-    return subjOk && textOk;
+    return subjOk && schedOk && textOk;
   });
 
   container.innerHTML = `
     <div class="toolbar">
       <div class="toolbar-group">
         <strong>Filter:</strong>
-        <select id="stu-ex-subject" class="select" style="width:200px;">
+        <select id="stu-ex-sched" class="select" style="width:155px;">
+          <option value="ALL">All Schedules</option>
+          <option value="OPEN" ${state.studentExamSchedule === 'OPEN' ? 'selected' : ''}>Open Now</option>
+          <option value="UPCOMING" ${state.studentExamSchedule === 'UPCOMING' ? 'selected' : ''}>Upcoming</option>
+          <option value="CLOSED" ${state.studentExamSchedule === 'CLOSED' ? 'selected' : ''}>Closed</option>
+        </select>
+        <select id="stu-ex-subject" class="select" style="width:190px;">
           <option value="ALL">All Subjects (${state.availableExams.length})</option>
           ${subjects.map((s) => `<option value="${esc(s)}" ${state.studentExamSubject === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}
         </select>
-        <input id="stu-ex-search" class="input" style="width:230px;" value="${esc(state.studentExamSearch)}" placeholder="Search exam title or subject..." />
+        <input id="stu-ex-search" class="input" style="width:210px;" value="${esc(state.studentExamSearch)}" placeholder="Search exam title or subject..." />
       </div>
       <div class="toolbar-group">
-        <button type="button" class="btn btn-outline btn-sm" id="btn-ref-avexams">Refresh</button>
+        <button type="button" class="btn btn-outline btn-sm" id="btn-ref-avexams">${svgIcon('refresh')} <span>Refresh</span></button>
       </div>
     </div>
     <div class="exam-grid">
       ${filtered.length === 0 ? '<div class="card">No published examinations match your filter.</div>' : filtered.map((ex) => {
         const blocked = !ex.allowMultipleAttempts && ex.alreadyAttempted;
+        const sched = ex.scheduleStatus || 'OPEN';
+        let statusBadge = `<span class="badge ${ex.allowMultipleAttempts ? 'badge-info' : 'badge-warning'}">${ex.allowMultipleAttempts ? 'Retakes Allowed' : 'Single Attempt'}</span>`;
+        if (sched === 'UPCOMING') {
+          statusBadge = `<span class="badge badge-warning tabular-nums" data-countdown-iso="${esc(ex.startsAt)}">Upcoming</span>`;
+        } else if (sched === 'CLOSED') {
+          statusBadge = '<span class="badge badge-danger">Window Closed</span>';
+        }
         return `
           <div class="exam-card">
             <div style="display:flex;justify-content:space-between;align-items:start;gap:8px;">
               <h3>${esc(ex.title)}</h3>
-              <span class="badge ${ex.allowMultipleAttempts ? 'badge-info' : 'badge-warning'}">${ex.allowMultipleAttempts ? 'Retakes Allowed' : 'Single Attempt'}</span>
+              ${statusBadge}
             </div>
             <div class="exam-meta">
-              <span>Subject: <strong>${esc(ex.subject)}</strong></span>
-              <span>• ${ex.questionCount} Questions</span>
-              <span>• ${ex.durationMinutes} min</span>
-              <span>• Pass: ${ex.passingMarks}/${ex.totalMarks}</span>
+              <span class="meta-chip">${esc(ex.subject)}</span>
+              <span class="meta-chip">${ex.questionCount} Questions</span>
+              <span class="meta-chip">${ex.durationMinutes} min</span>
+              <span class="meta-chip">Pass: ${ex.passingMarks}/${ex.totalMarks}</span>
             </div>
+            ${ex.startsAt ? `<div style="font-size:11.5px;color:var(--text-muted);">Window: ${esc(fmtLocalWindow(ex.startsAt))}${ex.endsAt ? ` → ${esc(fmtLocalWindow(ex.endsAt))}` : ''}</div>` : ''}
             <p style="margin:0;color:var(--text-secondary);font-size:12.5px;">${esc(ex.description || 'Timed online assessment.')}</p>
             <div style="margin-top:auto;padding-top:8px;">
               ${blocked
                 ? '<span class="badge badge-success">Already Completed (Single Attempt)</span>'
-                : `<button class="btn btn-primary btn-full" data-start-exam="${ex.id}" ${ex.questionCount <= 0 ? 'disabled' : ''}>Start Examination</button>`}
+                : sched === 'UPCOMING'
+                  ? `<button class="btn btn-outline btn-full" disabled>Scheduled (${esc(fmtLocalWindow(ex.startsAt))})</button>`
+                  : sched === 'CLOSED'
+                    ? '<button class="btn btn-outline btn-full" disabled>Examination Closed</button>'
+                    : `<button class="btn btn-primary btn-full" data-start-exam="${ex.id}" ${ex.questionCount <= 0 ? 'disabled' : ''}>Start Examination</button>`}
             </div>
           </div>
         `;
@@ -1858,6 +2203,10 @@ function renderAvailableExams(container) {
     </div>
   `;
 
+  document.getElementById('stu-ex-sched').onchange = (e) => {
+    state.studentExamSchedule = e.target.value;
+    renderAvailableExams(container);
+  };
   document.getElementById('stu-ex-subject').onchange = (e) => {
     state.studentExamSubject = e.target.value;
     renderAvailableExams(container);
@@ -1880,19 +2229,34 @@ function renderAvailableExams(container) {
       openExamInstructionsModal(ex);
     };
   });
+  syncUpcomingCountdowns(async () => {
+    await loadAvailableExams();
+    if (state.studentTab === 'exams' && !state.examSession) renderStudentDashboard();
+  });
 }
 
 function scheduleProgressSave() {
   const s = state.examSession;
   if (!s || s.submitting) return;
+  const statusEl = document.getElementById('exam-save-status');
+  if (statusEl) statusEl.textContent = 'Saving...';
   clearTimeout(s.saveTimerId);
-  s.saveTimerId = setTimeout(() => {
+  s.saveTimerId = setTimeout(async () => {
     if (!state.examSession || state.examSession.submitting) return;
-    api(`/api/exams/${s.exam.id}/progress`, {
-      method: 'PUT',
-      keepalive: true,
-      body: { answers: s.answers, flagged: [...s.flagged] }
-    }).catch(() => {});
+    try {
+      await api(`/api/exams/${s.exam.id}/progress`, {
+        method: 'PUT',
+        keepalive: true,
+        body: { answers: s.answers, flagged: [...s.flagged] }
+      });
+      const t = new Date().toTimeString().slice(0, 8);
+      s.lastSavedLabel = `Saved ${t}`;
+      const el = document.getElementById('exam-save-status');
+      if (el) el.textContent = s.lastSavedLabel;
+    } catch {
+      const el = document.getElementById('exam-save-status');
+      if (el) el.textContent = 'Retrying save...';
+    }
   }, 350);
 }
 
@@ -1974,6 +2338,8 @@ function renderExamSession() {
   const selected = s.answers[q.id] || s.answers[String(q.id)] || null;
   const isFlagged = s.flagged.has(q.id);
   const answeredCount = Object.keys(s.answers).length;
+  const unansweredCount = Math.max(0, s.questions.length - answeredCount);
+  const flaggedCount = s.flagged.size;
   const progressPct = s.questions.length > 0 ? Math.round((answeredCount * 100) / s.questions.length) : 0;
 
   document.getElementById('app').innerHTML = `
@@ -2027,9 +2393,13 @@ function renderExamSession() {
         <aside class="card">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
             <h3 style="margin:0;color:var(--navy-dark);font-size:15px;">Question Navigator</h3>
-            <span class="badge badge-info">${answeredCount}/${s.questions.length}</span>
+            <span class="badge badge-info" id="exam-save-status">${esc(s.lastSavedLabel || 'Auto-save ready')}</span>
           </div>
-          <div style="font-size:12px;color:var(--text-secondary);">Auto-saved continuously to server</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">
+            <span class="badge badge-success">Answered: ${answeredCount}</span>
+            <span class="badge badge-info">Unanswered: ${unansweredCount}</span>
+            <span class="badge badge-warning">Flagged: ${flaggedCount}</span>
+          </div>
           <div class="nav-grid">
             ${s.questions.map((item, idx) => {
               const cls = [

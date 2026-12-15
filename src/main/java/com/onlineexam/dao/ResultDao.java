@@ -26,7 +26,8 @@ public class ResultDao {
             SELECT r.id, r.exam_id, r.student_id, r.score, r.total_marks, r.percentage,
                    r.correct_count, r.wrong_count, r.unanswered_count, r.passed,
                    r.time_taken_seconds, r.submitted_at,
-                   e.title AS exam_title, e.subject AS exam_subject, e.passing_marks AS passing_marks,
+                   e.title AS exam_title, e.subject AS exam_subject,
+                   COALESCE(r.passing_marks, e.passing_marks) AS passing_marks,
                    u.full_name AS student_name, u.username AS student_username, u.usn AS student_usn
             FROM results r
             JOIN exams e ON e.id = r.exam_id
@@ -34,9 +35,9 @@ public class ResultDao {
             """;
 
     public ExamResult saveResultWithAnswers(ExamResult result, List<StudentAnswer> answers) throws SQLException {
-        String insertResultSql = "INSERT INTO results (exam_id, student_id, score, total_marks, percentage, "
+        String insertResultSql = "INSERT INTO results (exam_id, student_id, score, total_marks, passing_marks, percentage, "
                 + "correct_count, wrong_count, unanswered_count, passed, time_taken_seconds, submitted_at) "
-                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
         String insertAnswerSql = "INSERT INTO student_answers (result_id, question_id, selected_option, is_correct) "
                 + "VALUES (?, ?, ?, ?)";
 
@@ -51,13 +52,14 @@ public class ResultDao {
                     ps.setInt(2, result.getStudentId());
                     ps.setInt(3, result.getScore());
                     ps.setInt(4, result.getTotalMarks());
-                    ps.setDouble(5, result.getPercentage());
-                    ps.setInt(6, result.getCorrectCount());
-                    ps.setInt(7, result.getWrongCount());
-                    ps.setInt(8, result.getUnansweredCount());
-                    ps.setInt(9, result.isPassed() ? 1 : 0);
-                    ps.setInt(10, result.getTimeTakenSeconds());
-                    ps.setString(11, submittedAt.toString());
+                    ps.setInt(5, result.getPassingMarks());
+                    ps.setDouble(6, result.getPercentage());
+                    ps.setInt(7, result.getCorrectCount());
+                    ps.setInt(8, result.getWrongCount());
+                    ps.setInt(9, result.getUnansweredCount());
+                    ps.setInt(10, result.isPassed() ? 1 : 0);
+                    ps.setInt(11, result.getTimeTakenSeconds());
+                    ps.setString(12, submittedAt.toString());
                     ps.executeUpdate();
 
                     try (ResultSet keys = ps.getGeneratedKeys()) {

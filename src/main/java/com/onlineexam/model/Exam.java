@@ -14,6 +14,8 @@ public class Exam extends BaseEntity {
     private int passingMarks;
     private boolean published;
     private boolean allowMultipleAttempts = true;
+    private LocalDateTime startsAt;
+    private LocalDateTime endsAt;
     private int createdBy;
 
     // Derived display fields populated by queries
@@ -100,6 +102,22 @@ public class Exam extends BaseEntity {
 
     public void setAllowMultipleAttempts(boolean allowMultipleAttempts) {
         this.allowMultipleAttempts = allowMultipleAttempts;
+    }
+
+    public LocalDateTime getStartsAt() {
+        return startsAt;
+    }
+
+    public void setStartsAt(LocalDateTime startsAt) {
+        this.startsAt = startsAt;
+    }
+
+    public LocalDateTime getEndsAt() {
+        return endsAt;
+    }
+
+    public void setEndsAt(LocalDateTime endsAt) {
+        this.endsAt = endsAt;
     }
 
     public int getCreatedBy() {

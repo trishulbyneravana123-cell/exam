@@ -249,4 +249,65 @@ test('resumable exam attempt, single-attempt duplicate guard, and CSV formula es
   assert.equal(bulk.status, 201);
   assert.equal(bulk.json.importedCount, 2);
   assert.equal(bulk.json.questions.length, 2);
+
+  // Manage duration & total marks cleanly via PUT /api/admin/exams/:id/marks
+  const marksUpdate = await reqJson(`/api/admin/exams/${createdExam.json.exam.id}/marks`, {
+    method: 'PUT',
+    cookie: adminCookie,
+    body: { durationMinutes: 45, marksPerQuestion: 5, passingMarks: 6 }
+  });
+  assert.equal(marksUpdate.status, 200);
+  assert.equal(marksUpdate.json.exam.durationMinutes, 45);
+  assert.equal(marksUpdate.json.exam.totalMarks, 10);
+  assert.equal(marksUpdate.json.exam.passingMarks, 6);
+
+  // Upcoming scheduled exam enforcement
+  const futureStart = new Date(Date.now() + 3600_000).toISOString();
+  const futureEnd = new Date(Date.now() + 7200_000).toISOString();
+  const schedExam = await reqJson(`/api/admin/exams/${createdExam.json.exam.id}`, {
+    method: 'PUT',
+    cookie: adminCookie,
+    body: {
+      title: 'Automated Verification Exam',
+      subject: 'QA Testing',
+      durationMinutes: 45,
+      passingMarks: 6,
+      startsAt: futureStart,
+      endsAt: futureEnd,
+      published: true,
+      allowMultipleAttempts: true
+    }
+  });
+  assert.equal(schedExam.status, 200);
+  assert.equal(schedExam.json.exam.scheduleStatus, 'UPCOMING');
+
+  const stuOv = await reqJson('/api/overview/student', { cookie: stuCookie });
+  assert.equal(stuOv.status, 200);
+  assert.ok(stuOv.json.upcomingExams.some((e) => e.id === createdExam.json.exam.id));
+
+  const blockedStart = await reqJson(`/api/exams/${createdExam.json.exam.id}/start`, {
+    method: 'POST',
+    cookie: stuCookie
+  });
+  assert.equal(blockedStart.status, 400);
+
+  // Participation & Report & Enriched Admin Users & Filtered CSV
+  const part = await reqJson(`/api/admin/exams/${singleAttemptExam.id}/participation`, { cookie: adminCookie });
+  assert.equal(part.status, 200);
+  assert.ok(part.json.summary.participatedCount >= 1);
+  assert.ok(Array.isArray(part.json.nonParticipants));
+
+  const report = await reqJson(`/api/admin/exams/${singleAttemptExam.id}/report`, { cookie: adminCookie });
+  assert.equal(report.status, 200);
+  assert.ok(report.json.metrics.totalSubmissions >= 1);
+  assert.ok(report.json.bands);
+
+  const usersRes = await reqJson('/api/admin/users', { cookie: adminCookie });
+  assert.equal(usersRes.status, 200);
+  const stuRec = usersRes.json.users.find((u) => u.usn === '1MS22CS099');
+  assert.ok(stuRec && stuRec.attemptCount >= 1);
+
+  const filteredCsv = await reqJson(`/api/admin/results/csv?examId=${singleAttemptExam.id}`, { cookie: adminCookie });
+  assert.equal(filteredCsv.status, 200);
+  assert.ok(filteredCsv.text.includes(singleAttemptExam.title));
 });

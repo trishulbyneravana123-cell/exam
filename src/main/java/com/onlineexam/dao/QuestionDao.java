@@ -104,6 +104,16 @@ public class QuestionDao {
         }
     }
 
+    public void updateMarksForExam(int examId, int marksPerQuestion) throws SQLException {
+        String sql = "UPDATE questions SET marks = ? WHERE exam_id = ?";
+        try (Connection conn = DatabaseManager.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, marksPerQuestion);
+            ps.setInt(2, examId);
+            ps.executeUpdate();
+        }
+    }
+
     public int countAll() throws SQLException {
         String sql = "SELECT COUNT(*) FROM questions";
         try (Connection conn = DatabaseManager.getConnection();

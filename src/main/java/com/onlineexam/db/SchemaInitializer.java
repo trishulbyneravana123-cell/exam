@@ -100,10 +100,27 @@ public final class SchemaInitializer {
 
             ensureColumnExists(conn, "exams", "allow_multiple_attempts",
                     "INTEGER NOT NULL DEFAULT 1");
+            ensureColumnExists(conn, "exams", "starts_at", "TEXT");
+            ensureColumnExists(conn, "exams", "ends_at", "TEXT");
             ensureColumnExists(conn, "users", "usn", "TEXT COLLATE NOCASE");
             ensureColumnExists(conn, "users", "token_version", "INTEGER NOT NULL DEFAULT 1");
             ensureColumnExists(conn, "users", "needs_password_setup", "INTEGER NOT NULL DEFAULT 0");
             ensureColumnExists(conn, "results", "passing_marks", "INTEGER");
+            stmt.execute("""
+                    CREATE TABLE IF NOT EXISTS exam_attempts (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        exam_id INTEGER NOT NULL,
+                        student_id INTEGER NOT NULL,
+                        started_at TEXT NOT NULL,
+                        expires_at TEXT NOT NULL,
+                        answers_json TEXT NOT NULL DEFAULT '{}',
+                        flags_json TEXT NOT NULL DEFAULT '[]',
+                        submitted_at TEXT,
+                        FOREIGN KEY (exam_id) REFERENCES exams(id) ON DELETE CASCADE,
+                        FOREIGN KEY (student_id) REFERENCES users(id) ON DELETE CASCADE
+                    );
+                    """);
+            stmt.execute("CREATE INDEX IF NOT EXISTS idx_attempts_student_exam ON exam_attempts(student_id, exam_id);");
             stmt.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_usn ON users(usn COLLATE NOCASE) WHERE usn IS NOT NULL;");
         }
     }
